@@ -3,6 +3,8 @@
 - [ ] Rename the `addr` field to a descriptive name, in SPEC Part B and in the code.
 - [ ] Remove `has_key` from the code: `hcsecd_has_key()`, the protocol and the clients (B5.2).
 - [ ] Answer `powered_off` instead of `no_adapter` when the adapter is present but powered off (B6).
+- [ ] Resolve the device name in A6 step 1 when `pair` has no `name`: the last scan first, then
+  `Remote_Name_Request`, then a name made from the address.
 - [ ] Lower the alias limit in the code from 16 to 11 characters (A2.3).
 - [ ] Remove `common/keys.c`, `common/keys.h` and `tools/btmgr-keystest`, since the daemon must not read
   `hcsecd.keys` (A3.1).
