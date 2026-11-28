@@ -121,23 +121,23 @@ ino_of(const char *path)
 	return (sb.st_ino);
 }
 
-/* Any leftover "*.btmgr.*" means a failure path forgot to clean up. */
+/* A leftover backup temporary, "<file>.bak.XXXXXX", means a path forgot to clean up. */
 static int
 count_temps(const char *dir)
 {
-	struct dirent	*de;
-	DIR		*d;
-	int		 n = 0;
+	struct dirent	*entry;
+	DIR		*directory;
+	int		 count = 0;
 
-	d = opendir(dir);
-	if (d == NULL)
+	directory = opendir(dir);
+	if (directory == NULL)
 		return (-1);
-	while ((de = readdir(d)) != NULL) {
-		if (strstr(de->d_name, ".btmgr.") != NULL)
-			n++;
+	while ((entry = readdir(directory)) != NULL) {
+		if (strstr(entry->d_name, ".bak.") != NULL)
+			count++;
 	}
-	closedir(d);
-	return (n);
+	closedir(directory);
+	return (count);
 }
 
 static void

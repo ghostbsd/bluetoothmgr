@@ -1238,18 +1238,13 @@ handle_line(struct daemon *d, struct client *c, const char *line, size_t len)
 	 * one that connected: a root process can pass the socket on.
 	 */
 	if (!btmgr_session_peer_allowed(c->send_uid, c->send_pid)) {
+		syslog(LOG_DEBUG, "refusing uid %d pid %d: not root and not in a GUI session",
+		    (int)c->send_uid, (int)c->send_pid);
 		reply(d, c, proto_error(cmd.id, "not_permitted",
 		    "not root and not in a GUI session"));
 		/* A5.3. reply() drops the client itself when the write fails. */
-		if (!client_alive(d, c))
-			return;
-		if (!c->want_write) {
+		if (client_alive(d, c))
 			drop_client(d, c);
-			return;
-		}
-		/* Close once the refusal is written, reading nothing more. */
-		c->close_after_flush = 1;
-		(void)kq_del(d->kq, (uintptr_t)c->fd, EVFILT_READ);
 		return;
 	}
 
@@ -1514,9 +1509,6 @@ service_client(struct daemon *d, struct client *c)
 	char	*line;
 	size_t	 len;
 
-	if (c->close_after_flush)
-		return;
-
 	if (ipc_client_read(c) < 0) {
 		drop_client(d, c);
 		return;
@@ -1538,7 +1530,7 @@ service_client(struct daemon *d, struct client *c)
 		 * is freed and we must not touch it again. Re-find it in the
 		 * list to be sure it is still alive.
 		 */
-		if (!client_alive(d, c) || c->close_after_flush)
+		if (!client_alive(d, c))
 			return;
 	}
 }
@@ -1972,11 +1964,8 @@ main(int argc, char *argv[])
 					drop_client(&d, c);
 					continue;
 				}
-				if (!c->want_write) {
+				if (!c->want_write)
 					(void)kq_del(d.kq, (uintptr_t)c->fd, EVFILT_WRITE);
-					if (c->close_after_flush)
-						drop_client(&d, c);
-				}
 				continue;
 			}
 
