@@ -39,7 +39,7 @@ GObject types, and its event loop is raw `kqueue`.
 | `common/proto.c` | JSON encode and decode of every IPC message (B1 to B7) |
 | `common/ipc_client.c` | The client half: connect, request, dispatch, reconnect |
 | `common/linebuf.c` | Buffered line I/O over one non-blocking fd |
-| `common/safefile.c` | The A0 write discipline: atomic rename, one `.bak` per boot |
+| `common/safefile.c` | The A0 write discipline: in-place edit, one `.bak` |
 | `common/hcsecd.c` | `hcsecd.conf` parse and whole-file regenerate (A1) |
 | `common/keys.c` | `/var/db/hcsecd.keys` read and record delete (A3) |
 | `common/hosts.c` | `/etc/bluetooth/hosts` read and write, alias generation (A2) |
@@ -47,7 +47,7 @@ GObject types, and its event loop is raw `kqueue`.
 | `common/sanitise.c` | Device-supplied strings made safe (A7, B1.4) |
 | `common/hcsecdctl.c` | `hcsecd` process lookup and `SIGHUP` (A8.1) |
 | `common/pairing.c` | The A6 ordering as a parked state machine |
-| `common/paths.c` | Path construction and the config-directory override |
+| `common/paths.c` | Path construction |
 | `daemon/src/main.c` | Signals, `kqueue` loop, command dispatch, authorization |
 | `daemon/src/ipc.c` | Unix socket server (A5) |
 | `daemon/src/listen.c` | Passive HCI event listener (C2) |
@@ -59,9 +59,7 @@ GObject types, and its event loop is raw `kqueue`.
 The daemon exists to hold root, serialise config writes, own the single event
 listener, and give every client one consistent view of state. `lib/libbtmgr` is
 an `INTERNALLIB`, a `.a` linked into each consumer and never installed, built
-`-fPIC` so it links into a PIE. It is a build boundary, not a privilege one:
-per `SPEC.md` C1.3 the read half needs no root, which keeps a later split into
-a root helper plus an unprivileged poller open.
+`-fPIC` so it links into a PIE. It is a build boundary, not a privilege one.
 
 `common/` is shared rather than copied per frontend, because three copies of a
 protocol parser drift.
@@ -87,13 +85,10 @@ The daemon merges five sources into one list, keyed by BD_ADDR throughout.
 | Source | Contributes | Privilege |
 |---|---|---|
 | `SIOC_HCI_RAW_NODE_GET_CON_LIST` | who is connected now, handle, role, encryption | none |
-| `hcsecd.conf` plus `hcsecd.keys` | who is paired, and whether a key is stored | root to read keys |
+| `hcsecd.conf` | who is paired, and whether a key is stored | root |
 | `/etc/bluetooth/hosts` | the short alias, within the A2.3 budget | none |
 | `common/store.c` | type, user-visible name, last seen, auto-connect | root |
 | live inquiry | who is nearby but unknown, class of device, RSSI | none |
-
-`paired` and `has_key` come from different files and MUST stay separate, per
-B5.2. That difference is the A3.4 failure mode.
 
 ## M1: libbtmgr and a read-only CLI
 
@@ -151,7 +146,6 @@ B5.2. That difference is the A3.4 failure mode.
 
 ## M3c: The rest of the command set and the device model
 
-
 Every frontend sits on this, so the backend finishes before any GUI starts.
 
 - [x] `scan` as an IPC command, asynchronous inquiry driven from the event loop, idempotent per B4.2, results as `device_found` events
@@ -159,7 +153,7 @@ Every frontend sits on this, so the backend finishes before any GUI starts.
 - [x] Wire `common/store.c` into the daemon, so A4 metadata reaches clients
 - [ ] `set_trusted` command
 - [ ] `set_alias` command, with the `alias_too_long` refusal bounded by A2.3
-- [ ] The `stale_link_key` code and the A3.2 key delete, which needs `hcsecd` stopped
+- [ ] The `stale_link_key` code
 - [ ] `remove` command
 - [ ] Call `hcsecd_dedupe()` when loading `hcsecd.conf` (A1.2.2)
 - [ ] Populate the `devices` array: `paired`, `has_key`, `type`, `class`, `connected`, `trusted` (B5.2, B5.3)
@@ -175,22 +169,20 @@ Every frontend sits on this, so the backend finishes before any GUI starts.
 
 - [ ] Test whether the per-link `Authentication_Requested` of A6.5 is enough for `virtual_oss` before adding any adapter-wide toggle
 - [ ] `write_authentication_enable` as part of the audio connect flow, if A6.5 proves insufficient
-- [ ] `virtual_oss` supervision
+- [ ] Switch the system `virtual_oss` playback on `connect` and back on `disconnect` (D2)
 - [ ] `pactl` module loading, since PulseAudio does not detect CUSE devices
 - [ ] Volume via null-sink plus loopback
-- [ ] Confirm the A2.3 alias budget against the `virtual_oss` source, which was not available when 16 was chosen
+- [ ] `audio_unavailable` when `virtual_oss` is not running (D1.4)
 - [ ] Verified: the whole audio journey reproduced with no manual steps
 - [ ] Manual test by maintainer
 
 ## M5: SSP, experimental
 
-Per `SPEC.md` C5. Behind a setting, mutually exclusive with `hcsecd` per C2.2.
-Treat as research: it displaces the pairing agent everything else depends on.
+Per `SPEC.md` C5. Behind a setting.
 
-- [ ] Refuse to arm while `hcsecd` is running
+- [ ] Keep `hcsecd` running with SSP on
 - [ ] `Write_Simple_Pairing_Mode` to enable SSP
 - [ ] Answer `IO_Capability_Request` and `User_Confirmation_Request`
-- [ ] Persist the key from `Link_Key_Notification`
 - [ ] Verified: pair a device that has no PIN at all
 - [ ] Manual test by maintainer
 
