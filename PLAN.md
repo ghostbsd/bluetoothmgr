@@ -156,7 +156,7 @@ Every frontend sits on this, so the backend finishes before any GUI starts.
 - [ ] The `stale_link_key` code
 - [ ] `remove` command
 - [ ] Call `hcsecd_dedupe()` when loading `hcsecd.conf` (A1.2.2)
-- [ ] Populate the `devices` array: `paired`, `has_key`, `type`, `class`, `connected`, `trusted` (B5.2, B5.3)
+- [ ] Populate the `devices` array: `paired`, `type`, `class`, `connected`, `trusted` (B5.2, B5.3)
 - [ ] List every stored device, not only the first `BTMGR_MAX_DEVICES`, without a line past the B1.3 limit
 - [ ] `rssi`, null unless the device was seen in the current scan (B5.4)
 - [ ] `device_added` and `device_removed` events on store changes (B7)
@@ -183,6 +183,7 @@ Per `SPEC.md` C5. Behind a setting.
 - [ ] Keep `hcsecd` running with SSP on
 - [ ] `Write_Simple_Pairing_Mode` to enable SSP
 - [ ] Answer `IO_Capability_Request` and `User_Confirmation_Request`
+- [ ] `pairing_confirm` event and `confirm` request (C5.5)
 - [ ] Verified: pair a device that has no PIN at all
 - [ ] Manual test by maintainer
 

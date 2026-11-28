@@ -289,6 +289,7 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 | `set_discoverable` | `timeout` or `on` | `timeout` 0 means off, and must be 0..3600. A request with neither field is `bad_json` |
 | `set_alias` | `addr`, `alias` | Subject to A2.3 |
 | `set_trusted` | `addr`, `trusted` | Store only, no HCI effect |
+| `confirm` | `addr`, `accept` | Answers a `pairing_confirm` event (C5.5) |
 
 - **B4.1** A request refused per A5.3 must get error `not_permitted`.
 - **B4.2** `scan` while a scan is running must be idempotent, not an error.
@@ -302,8 +303,8 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
   daemon must not log a PIN.
 - **B4.7** While a pairing is parked, between A6 step 5 and step 6, the daemon
   must refuse `pair`, `remove`, `set_alias`, `set_trusted` and `set_power` with
-  `busy`. `get_state`,
-  `scan`, `connect`, `disconnect` and `set_discoverable` must remain available.
+  `busy`. `get_state`, `scan`, `connect`, `disconnect`, `set_discoverable` and
+  `confirm` must remain available.
 - **B4.8** The reply to a `scan` start must follow the controller's
   `Command_Status` for `Inquiry`: `ok` for status 0, `busy` for Command
   Disallowed, `io_error` for any other status, and `timeout` if none arrives.
@@ -340,7 +341,6 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
       "connected": false,
       "paired": true,
       "trusted": true,
-      "has_key": true,
       "rssi": null
     }
   ]
@@ -348,8 +348,7 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 ```
 
 - **B5.1** `addr` is the only stable identity. Everything else may change.
-- **B5.2** `paired` means a block exists in `hcsecd.conf`. `has_key` means that
-  block's `key` is not `nokey`. Both must be reported.
+- **B5.2** `paired` means a block exists in `hcsecd.conf`.
 - **B5.3** `type` is derived from the class of device major field: `headset`,
   `headphones`, `speaker`, `keyboard`, `mouse`, `phone`, `computer`, `av`,
   `unknown`.
@@ -366,6 +365,7 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 | `bad_addr` | `addr` is not a valid address |
 | `not_permitted` | Peer failed the A5.3 check |
 | `no_adapter` | No adapter present |
+| `powered_off` | The adapter is present but powered off |
 | `busy` | Another operation in flight |
 | `hcsecd_unavailable` | `hcsecd` is not running |
 | `hcsecd_config_error` | Pairing could not write or reload the `hcsecd` configuration |
@@ -387,6 +387,7 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 | `scan_failed` | A scan ended with a controller error (B7.2) |
 | `device_added` / `device_removed` | Store changes |
 | `pairing_progress` | Stage transitions during A6 |
+| `pairing_confirm` | The address and six-digit number to confirm (C5.5) |
 
 - **B7.1** The daemon must not emit a `state` event when nothing changed.
 - **B7.2** When the daemon's own scan ends with an `Inquiry_Complete` carrying
@@ -434,6 +435,11 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 - **C5.2** With SSP on, the daemon must send `Write_Simple_Pairing_Mode` and
   answer `IO_Capability_Request` and `User_Confirmation_Request`.
 - **C5.3** `hcsecd` must stay running with SSP on.
+- **C5.4** The daemon must answer `IO_Capability_Request` with `DisplayYesNo`.
+- **C5.5** On `User_Confirmation_Request`, the daemon must send a
+  `pairing_confirm` event and wait for `confirm`. It must reply positively only
+  to `confirm` with `accept` true. On `accept` false, or if the pairing times
+  out first, it must reply negatively.
 
 ---
 
@@ -456,5 +462,7 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
   `speaker`.
 - **D2.2** `connect` of an audio device must switch `virtual_oss` playback to
   it, as `virtual_oss_cmd /dev/vdsp.ctl -P /dev/bluetooth/<alias>`.
-- **D2.3** `disconnect` of an audio device, or the link dropping, must switch
-  playback back to the device it was on before D2.2.
+- **D2.3** When the audio device playback is on disconnects, the daemon must
+  switch playback back to the device it was on before the first D2.2 switch.
+  A disconnecting audio device that playback is not on must not change
+  playback.
