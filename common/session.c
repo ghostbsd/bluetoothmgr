@@ -119,7 +119,7 @@ is_display_spec(const char *field, size_t size)
 	return (i == size || field[i] == '\0');
 }
 
-/* Both fields matter, per A9.1. */
+/* Both fields matter, per A9.2. */
 int
 btmgr_session_record_is_gui(const struct utmpx *ut)
 {

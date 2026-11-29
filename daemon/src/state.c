@@ -194,7 +194,6 @@ state_equal(const struct state *a, const struct state *b)
 	    a->powered != b->powered ||
 	    a->discoverable != b->discoverable ||
 	    a->scanning != b->scanning ||
-	    a->config_readable != b->config_readable ||
 	    a->nconns != b->nconns ||
 	    a->ndevices != b->ndevices)
 		return (0);

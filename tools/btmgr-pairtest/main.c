@@ -53,8 +53,8 @@ static const uint8_t	 default_address[6] = { 0, 0, 0, 0, 0, 0 };
 
 /*
  * The fake service control. reload_fails makes step 4 fail, which is the A6.3
- * path; running = 0 is the A8.2 path. reloads counts the calls so A8.3 can be
- * checked: one reload in begin, a second in complete.
+ * path; running = 0 is the A8.2 path. reloads counts the calls so A6 step 6 can
+ * be checked: one reload in begin, a second in complete.
  */
 struct fake {
 	int	 reloads;
@@ -179,7 +179,6 @@ scratch_paths(struct btmgr_paths *paths, const char *root)
 	memset(paths, 0, sizeof(*paths));
 	(void)snprintf(paths->hosts, sizeof(paths->hosts), "%s%s", root, BTMGR_HOSTS);
 	(void)snprintf(paths->hcsecd, sizeof(paths->hcsecd), "%s%s", root, BTMGR_HCSECD_CONF);
-	(void)snprintf(paths->keys, sizeof(paths->keys), "%s%s", root, BTMGR_HCSECD_KEYS);
 	(void)snprintf(paths->store, sizeof(paths->store), "%s%s", root, BTMGR_STORE);
 	(void)snprintf(paths->storedir, sizeof(paths->storedir), "%s%s", root, BTMGR_STOREDIR);
 	safefile_init(&paths->sf, 0);
@@ -242,7 +241,7 @@ test_order(const char *scratch)
 	free(text);
 
 	text = slurp(paths.hosts);
-	ok(strstr(text, "Soundbar_X900") != NULL,
+	ok(strstr(text, "Soundbar_X9") != NULL,
 	    "and the alias is in hosts, sanitised");
 	ok(strstr(text, "headphones") != NULL,
 	    "while the record that was already there survives");
@@ -252,13 +251,13 @@ test_order(const char *scratch)
 	ok(pairing_complete(&paths, &ops, &state, "Soundbar X900", "speaker",
 	    1000, &report) == PAIR_DONE, "complete finishes the sequence");
 	eq(report.trace, "key,flush,store",
-	    "doing the A8.3 flush reload, then devices.json");
+	    "doing the A6 step 6 reload, then devices.json");
 	ok(fake.reloads == 2, "so two reloads in total, one each side of pairing");
 
 	text = slurp(paths.store);
 	ok(strstr(text, "aa:bb:cc:11:22:02") != NULL, "the device is recorded");
 	ok(strstr(text, "\"speaker\"") != NULL, "with its type");
-	ok(strstr(text, "Soundbar_X900") != NULL,
+	ok(strstr(text, "Soundbar_X9") != NULL,
 	    "and the same alias as hosts, so the two files agree");
 	ok(strstr(text, "0000") == NULL,
 	    "and A4.1 holds: the PIN is not in devices.json");
@@ -289,7 +288,7 @@ test_bare_root(const char *scratch)
 	eq(report.trace, "alias,hosts,secd,reload", "having done every step");
 
 	text = slurp(paths.hosts);
-	ok(strstr(text, "Soundbar_X900") != NULL, "hosts was written");
+	ok(strstr(text, "Soundbar_X9") != NULL, "hosts was written");
 	free(text);
 
 	text = slurp(paths.hcsecd);
@@ -529,7 +528,7 @@ test_flush_warning_kept(const char *scratch)
 	struct fake		 fake = { 0, 0, 1 };
 	struct pair_ops		 ops = { fake_reload, fake_running, &fake };
 
-	printf("\nA8.3 a failed key flush stays in the report\n");
+	printf("\nA6 step 6 a failed key flush stays in the report\n");
 
 	if (seed(scratch, "flush-warning", &paths) != 0) {
 		ok(0, "could not seed the sandbox");

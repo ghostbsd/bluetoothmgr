@@ -507,9 +507,7 @@ proto_parse_msg(const char *line, size_t len, struct proto_msg *out)
 		    read_boolean(root, "powered", &out->state.powered) != 0 ||
 		    read_boolean(root, "discoverable",
 		    &out->state.discoverable) != 0 ||
-		    read_boolean(root, "scanning", &out->state.scanning) != 0 ||
-		    read_boolean(root, "config_readable",
-		    &out->state.config_readable) != 0) {
+		    read_boolean(root, "scanning", &out->state.scanning) != 0) {
 			json_decref(root);
 			return (-1);
 		}
@@ -692,9 +690,7 @@ proto_state_event(const struct state *st)
 	    json_object_set_new(o, "discoverable",
 	    json_boolean(st->discoverable)) != 0 ||
 	    json_object_set_new(o, "scanning",
-	    json_boolean(st->scanning)) != 0 ||
-	    json_object_set_new(o, "config_readable",
-	    json_boolean(st->config_readable)) != 0)
+	    json_boolean(st->scanning)) != 0)
 		goto fail;
 
 	adapter = st->adapter_present ? adapter_json(&st->adapter) :

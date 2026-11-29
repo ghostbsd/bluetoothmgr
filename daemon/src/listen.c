@@ -221,8 +221,8 @@ listen_drain(int fd, void (*cb)(const struct listen_report *, void *),
 			break;
 
 		/*
-		 * Observed, never answered. hcsecd replies to these. See
-		 * SPEC.md C2 and A3.4.
+		 * Observed, never answered. hcsecd replies to these, per
+		 * SPEC.md C2.2.
 		 */
 		case NG_HCI_EVENT_PIN_CODE_REQ:
 			syslog(LOG_INFO, "PIN code requested, hcsecd is "
@@ -240,8 +240,7 @@ listen_drain(int fd, void (*cb)(const struct listen_report *, void *),
 		 * finishes a parked pairing here.
 		 *
 		 * The payload also holds the key itself. It is not copied into
-		 * the report: A3.3 forbids handling key material, and knowing
-		 * a key arrived is all A6 needs.
+		 * the report: knowing a key arrived is all A6 needs.
 		 */
 		case NG_HCI_EVENT_LINK_KEY_NOTIFICATION: {
 			ng_hci_link_key_notification_ep	*ep;

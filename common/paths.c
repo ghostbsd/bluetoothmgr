@@ -24,7 +24,6 @@ btmgr_paths_init(struct btmgr_paths *p, int dry_run)
 	memset(p, 0, sizeof(*p));
 	(void)strlcpy(p->hosts, BTMGR_HOSTS, sizeof(p->hosts));
 	(void)strlcpy(p->hcsecd, BTMGR_HCSECD_CONF, sizeof(p->hcsecd));
-	(void)strlcpy(p->keys, BTMGR_HCSECD_KEYS, sizeof(p->keys));
 	(void)strlcpy(p->store, BTMGR_STORE, sizeof(p->store));
 	(void)strlcpy(p->storedir, BTMGR_STOREDIR, sizeof(p->storedir));
 
@@ -93,7 +92,6 @@ btmgr_paths_mkdirs(const struct btmgr_paths *p)
 
 	/* A4: the store directory at 0700. On a real system the rest exist. */
 	if (mkparent(p->hosts, 0755) != 0 ||
-	    mkparent(p->keys, 0755) != 0 ||
 	    mkpath(p->storedir, BTMGR_MODE_STOREDIR) != 0)
 		return (-1);
 

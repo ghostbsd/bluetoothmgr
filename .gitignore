@@ -77,9 +77,7 @@ tools/btmgr-filetest/btmgr-filetest
 tools/btmgr-strtest/btmgr-strtest
 tools/btmgr-hoststest/btmgr-hoststest
 tools/btmgr-secdtest/btmgr-secdtest
-tools/btmgr-keystest/btmgr-keystest
 tools/btmgr-storetest/btmgr-storetest
-tools/btmgr-pathtest/btmgr-pathtest
 tools/btmgr-pairtest/btmgr-pairtest
 tools/btmgr-ctltest/btmgr-ctltest
 tools/btmgr-prototest/btmgr-prototest

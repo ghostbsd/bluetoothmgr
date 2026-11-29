@@ -82,14 +82,6 @@ int		  hcsecd_has_block(const struct hcsecd_db *db,
 int		  hcsecd_is_managed(const struct hcsecd_db *db,
 		      const uint8_t *address);
 
-/*
- * A3.3: presence of a key is reportable, its value is not. There is
- * deliberately no accessor for the key material. The model keeps the token so
- * it can be re-emitted, and nothing here returns it.
- */
-int		  hcsecd_has_key(const struct hcsecd_db *db,
-		      const uint8_t *address);
-
 /* The name as it appears between the quotes, or NULL. Dies with the model. */
 const char	 *hcsecd_name_for(const struct hcsecd_db *db,
 		      const uint8_t *address);

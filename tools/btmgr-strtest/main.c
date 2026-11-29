@@ -211,22 +211,22 @@ test_alias(void)
 
 	printf("\nA7.2, A7.4, A2.3 aliases\n");
 
-	alias_eq("Soundbar X900", "Soundbar_X900", "a space becomes an underscore");
+	alias_eq("Sound X900", "Sound_X900", "a space becomes an underscore");
 	alias_eq("My/Device:1", "My_Device_1",
 	    "slash and colon are outside the charset");
 	alias_eq("a.b-c_d", "a.b-c_d", "dot, dash and underscore are inside it");
-	alias_eq("My   Bluetooth   Speaker", "My_Bluetooth_Spe",
-	    "runs collapse, then A2.3 truncates at 16");
+	alias_eq("My   Bluetooth   Speaker", "My_Bluetoot",
+	    "runs collapse, then A2.3 truncates at 11");
 	alias_eq("  leading", "leading",
 	    "a leading separator is dropped, not collapsed");
 	alias_eq("trailing  ", "trailing", "a trailing separator is dropped");
-	alias_eq("SoundCore Mini2", "SoundCore_Mini2",
-	    "a 15 character name is untouched");
+	alias_eq("Sound Mini2", "Sound_Mini2",
+	    "an 11 character name is untouched");
 
-	/* Character 16 is the separator, so the cut leaves it dangling. */
-	alias_eq("SoundCoreXMiniZ ABC", "SoundCoreXMiniZ",
+	/* Character 11 is the separator, so the cut leaves it dangling. */
+	alias_eq("SoundCoreX ABC", "SoundCoreX",
 	    "a cut landing on a separator trims it");
-	alias_eq("0123456789abcdefghij", "0123456789abcdef",
+	alias_eq("0123456789abcdefghij", "0123456789a",
 	    "a long name is cut at the budget");
 
 	printf("\nA7.4 fallback\n");
@@ -269,20 +269,20 @@ test_suffix(void)
 	printf("\nA2.4 collision suffixes\n");
 
 	suffix_eq("speaker", 2, "speaker2", "a short stem keeps all of itself");
-	suffix_eq("0123456789abcdef", 2, "0123456789abcde2",
+	suffix_eq("0123456789a", 2, "01234567892",
 	    "a full stem gives up one character to stay in budget");
-	suffix_eq("0123456789abcdef", 10, "0123456789abcd10",
+	suffix_eq("0123456789a", 10, "01234567810",
 	    "a two digit suffix gives up two");
-	suffix_eq("Soundbar_X900abc", 12, "Soundbar_X900a12",
+	suffix_eq("SoundbarX900", 12, "SoundbarX12",
 	    "the cut lands mid-stem");
-	suffix_eq("Soundbar_Xxxxxx", 123456, "Soundbar_X123456",
+	suffix_eq("Soun_dbar", 123456, "Soun123456",
 	    "a trailing separator after the cut is dropped");
 
 	/*
 	 * UINT_MAX is 10 digits, so the guard against a suffix crowding out the
 	 * stem cannot fire at this budget. Check the outcome it protects.
 	 */
-	suffix_eq("MySpeaker", 4294967295u, "MySpea4294967295",
+	suffix_eq("MySpeaker", 4294967295u, "M4294967295",
 	    "the widest suffix an unsigned int can give still leaves a stem");
 
 	/* Every variant the caller's search can produce must be usable. */
@@ -295,17 +295,17 @@ test_suffix(void)
 			break;
 	}
 	ok(n == 500, "variants 2 through 499 are all valid aliases");
-	eq(out, "My_Speaker499", "and the last of them is the expected one");
+	eq(out, "My_Speak499", "and the last of them is the expected one");
 
 	errno = 0;
 	ok(btmgr_alias_with_suffix("", 2, out, sizeof(out)) == -1 &&
 	    errno == EINVAL, "an empty stem is refused");
-	eq(out, "My_Speaker499", "and that refusal leaves out as it was");
+	eq(out, "My_Speak499", "and that refusal leaves out as it was");
 
 	errno = 0;
 	ok(btmgr_alias_with_suffix("__", 2, out, sizeof(out)) == -1 &&
 	    errno == EINVAL, "a stem that trims to nothing is refused");
-	eq(out, "My_Speaker499", "and so does that one");
+	eq(out, "My_Speak499", "and so does that one");
 }
 
 static void
@@ -336,7 +336,7 @@ test_address_like(void)
 	ok(!btmgr_alias_is_address_like(NULL), "NULL is not");
 
 	/* The reason A2.5 is belt and braces rather than the only guard. */
-	alias_eq("00:11:22:33:44:55", "00_11_22_33_44_5",
+	alias_eq("00:11:22:33:44:55", "00_11_22_33",
 	    "A7.2 alone already makes an address-like alias impossible");
 }
 
@@ -349,11 +349,11 @@ test_valid(void)
 
 	ok(btmgr_alias_is_valid("speaker"), "an ordinary alias is valid");
 	ok(btmgr_alias_is_valid("a.b-c_d"), "the full charset is valid");
-	ok(btmgr_alias_is_valid("0123456789abcdef"), "16 characters is valid");
+	ok(btmgr_alias_is_valid("0123456789a"), "11 characters is valid");
 
 	memset(toolong, 'a', sizeof(toolong) - 1);
 	toolong[sizeof(toolong) - 1] = '\0';
-	ok(!btmgr_alias_is_valid(toolong), "17 characters is not");
+	ok(!btmgr_alias_is_valid(toolong), "12 characters is not");
 
 	ok(!btmgr_alias_is_valid(""), "the empty alias is not");
 	ok(!btmgr_alias_is_valid(NULL), "NULL is not");

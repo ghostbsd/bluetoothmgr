@@ -7,7 +7,6 @@ SUBDIR=		btmgr-clienttest \
 		btmgr-filetest \
 		btmgr-hoststest \
 		btmgr-inflighttest \
-		btmgr-keystest \
 		btmgr-linetest \
 		btmgr-pairtest \
 		btmgr-probe \

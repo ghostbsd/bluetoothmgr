@@ -16,8 +16,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* A2.3. See SPEC.md: 16 is the conservative reading of the virtual_oss limit. */
-#define	BTMGR_ALIAS_MAX		16
+/* A2.3. virtual_oss takes 26 characters, and "/dev/bluetooth/" uses 15. */
+#define	BTMGR_ALIAS_MAX		11
 #define	BTMGR_ALIAS_BUFSZ	(BTMGR_ALIAS_MAX + 1)
 
 /*
