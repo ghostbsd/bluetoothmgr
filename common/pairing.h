@@ -83,7 +83,7 @@ struct pair_report {
  * second concurrent pairing could not have its step 4 anyway.
  */
 struct pair_state {
-	uint8_t	 addr[BTMGR_ADDR_LEN];
+	uint8_t	 address[BTMGR_ADDRESS_LEN];
 	char	 alias[BTMGR_ALIAS_BUFSZ];
 	char	*hosts_before;		/* NULL when the file was absent */
 	char	*hcsecd_before;
@@ -105,7 +105,7 @@ struct pair_state {
  * says whether it succeeded.
  */
 enum pair_result pairing_begin(const struct btmgr_paths *paths,
-	    const struct pair_ops *ops, const uint8_t *addr, const char *name,
+	    const struct pair_ops *ops, const uint8_t *address, const char *name,
 	    const char *pin, struct pair_state *state,
 	    struct pair_report *report);
 

@@ -42,18 +42,18 @@
  * sent at all.
  */
 int
-btmgr_connect_start(const char *node, const bdaddr_t *addr)
+btmgr_connect_start(const char *node, const bdaddr_t *address)
 {
 	ng_hci_create_con_cp	cp;
 	int			s, saved;
 
-	if (node == NULL || addr == NULL) {
+	if (node == NULL || address == NULL) {
 		errno = EINVAL;
 		return (-1);
 	}
 
 	memset(&cp, 0, sizeof(cp));
-	bdaddr_copy(&cp.bdaddr, addr);
+	bdaddr_copy(&cp.bdaddr, address);
 	cp.pkt_type = htole16(BTMGR_PKT_TYPE_ALL);
 
 	/*

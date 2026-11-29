@@ -100,7 +100,7 @@ static int	tag_devd;		/* devd's event socket */
 
 /* A device from one of our scans, so pairing it can record its type. */
 struct seen_device {
-	uint8_t		addr[BTMGR_ADDR_LEN];
+	uint8_t		address[BTMGR_ADDRESS_LEN];
 	uint8_t		device_class[NG_HCI_CLASS_SIZE];
 };
 
@@ -177,7 +177,7 @@ static int	unadmitted_client_count(const struct daemon *d);
 static time_t	next_deadline(const struct daemon *d);
 static void	tick(struct daemon *d, time_t now);
 static struct pair_ops	pair_ops_for(struct daemon *d);
-static void	finish_pairing(struct daemon *d, const bdaddr_t *addr);
+static void	finish_pairing(struct daemon *d, const bdaddr_t *address);
 static void	abandon_pairing(struct daemon *d, const char *code,
 		    const char *why);
 static void	do_pair(struct daemon *d, struct client *c,
@@ -194,7 +194,7 @@ static void	apply_detail(struct daemon *d, const struct listen_report *r);
 static void	load_store(struct daemon *d);
 static void	remember_seen(struct daemon *d, const bdaddr_t *address,
 		    const uint8_t *device_class);
-static const char *seen_type(const struct daemon *d, const uint8_t *addr);
+static const char *seen_type(const struct daemon *d, const uint8_t *address);
 static void	finish_scan_start(struct daemon *d, int status);
 static void	finish_scan_stop(struct daemon *d, int status);
 static void	remember_scan(struct daemon *d, int inquiry_scan,
@@ -568,7 +568,7 @@ pair_ops_for(struct daemon *d)
 
 /* A6 steps 6 and 7, on Link_Key_Notification for the device we are pairing. */
 static void
-finish_pairing(struct daemon *d, const bdaddr_t *addr)
+finish_pairing(struct daemon *d, const bdaddr_t *address)
 {
 	struct pair_ops		 ops = pair_ops_for(d);
 	struct pair_report	 report;
@@ -578,7 +578,7 @@ finish_pairing(struct daemon *d, const bdaddr_t *addr)
 
 	if (!d->pairing.state.active)
 		return;
-	if (memcmp(d->pairing.state.addr, addr, BTMGR_ADDR_LEN) != 0)
+	if (memcmp(d->pairing.state.address, address, BTMGR_ADDRESS_LEN) != 0)
 		return;			/* some other device's key */
 
 	r = pairing_complete(&d->paths, &ops, &d->pairing.state,
@@ -727,7 +727,7 @@ on_completion(const struct listen_report *r, void *arg)
 		return;
 
 	if (r->kind == LISTEN_CONNECTION_COMPLETE && d->pairing.state.active &&
-	    memcmp(d->pairing.state.addr, &r->address, BTMGR_ADDR_LEN) == 0) {
+	    memcmp(d->pairing.state.address, &r->address, BTMGR_ADDRESS_LEN) == 0) {
 		/*
 		 * A6 step 5 is not done until the link is authenticated: a bare
 		 * ACL link never exchanges a PIN, so no key would ever arrive.
@@ -791,9 +791,9 @@ do_pair(struct daemon *d, struct client *c, const struct proto_cmd *cmd)
 
 	int	 i;
 
-	if (!cmd->has_addr) {
-		reply(d, c, proto_error(cmd->id, "bad_addr",
-		    "pair requires addr"));
+	if (!cmd->has_address) {
+		reply(d, c, proto_error(cmd->id, "bad_address",
+		    "pair requires address"));
 		return;
 	}
 
@@ -803,14 +803,14 @@ do_pair(struct daemon *d, struct client *c, const struct proto_cmd *cmd)
 	 * missing key. Being connected is not being paired: see B5.2.
 	 */
 	for (i = 0; i < d->last.nconns; i++) {
-		if (bdaddr_same(&d->last.conns[i].bdaddr, &cmd->addr)) {
+		if (bdaddr_same(&d->last.conns[i].bdaddr, &cmd->address)) {
 			reply(d, c, proto_error(cmd->id, "busy",
 			    "already connected; disconnect before pairing"));
 			return;
 		}
 	}
 
-	r = pairing_begin(&d->paths, &ops, (const uint8_t *)&cmd->addr,
+	r = pairing_begin(&d->paths, &ops, (const uint8_t *)&cmd->address,
 	    cmd->has_device_name ? cmd->device_name : NULL,
 	    cmd->has_pin ? cmd->pin : NULL, &d->pairing.state, &report);
 
@@ -842,12 +842,12 @@ do_pair(struct daemon *d, struct client *c, const struct proto_cmd *cmd)
 		    sizeof(d->pairing.name));
 	else
 		d->pairing.name[0] = '\0';
-	d->pairing.type = seen_type(d, (const uint8_t *)&cmd->addr);
+	d->pairing.type = seen_type(d, (const uint8_t *)&cmd->address);
 	if (d->pairing.type == NULL)
 		d->pairing.type = btmgr_type_name(BTMGR_TYPE_UNKNOWN);
 
 	/* Step 5. A6.1: only now, with the block on disk and hcsecd reloaded. */
-	if (btmgr_connect_start(d->last.adapter.node, &cmd->addr) < 0) {
+	if (btmgr_connect_start(d->last.adapter.node, &cmd->address) < 0) {
 		int	 saved = errno;
 
 		/* B3.2 allows one reply, and abandon_pairing sends its own. */
@@ -1119,7 +1119,7 @@ remember_seen(struct daemon *d, const bdaddr_t *address,
 	int			 i;
 
 	for (i = 0; i < d->seen_count; i++) {
-		if (memcmp(d->seen[i].addr, address, BTMGR_ADDR_LEN) == 0) {
+		if (memcmp(d->seen[i].address, address, BTMGR_ADDRESS_LEN) == 0) {
 			memcpy(d->seen[i].device_class, device_class,
 			    NG_HCI_CLASS_SIZE);
 			return;
@@ -1131,18 +1131,18 @@ remember_seen(struct daemon *d, const bdaddr_t *address,
 	if (d->seen_count < SEEN_MAX)
 		d->seen_count++;
 
-	memcpy(entry->addr, address, BTMGR_ADDR_LEN);
+	memcpy(entry->address, address, BTMGR_ADDRESS_LEN);
 	memcpy(entry->device_class, device_class, NG_HCI_CLASS_SIZE);
 }
 
 /* NULL for a device none of our scans has seen. */
 static const char *
-seen_type(const struct daemon *d, const uint8_t *addr)
+seen_type(const struct daemon *d, const uint8_t *address)
 {
 	int	i;
 
 	for (i = 0; i < d->seen_count; i++)
-		if (memcmp(d->seen[i].addr, addr, BTMGR_ADDR_LEN) == 0)
+		if (memcmp(d->seen[i].address, address, BTMGR_ADDRESS_LEN) == 0)
 			return (btmgr_type_name(btmgr_class_type(
 			    d->seen[i].device_class)));
 
@@ -1298,9 +1298,9 @@ handle_line(struct daemon *d, struct client *c, const char *line, size_t len)
 	}
 
 	if (strcmp(cmd.name, "connect") == 0) {
-		if (!cmd.has_addr) {
-			reply(d, c, proto_error(cmd.id, "bad_addr",
-			    "connect requires addr"));
+		if (!cmd.has_address) {
+			reply(d, c, proto_error(cmd.id, "bad_address",
+			    "connect requires address"));
 			return;
 		}
 
@@ -1309,15 +1309,15 @@ handle_line(struct daemon *d, struct client *c, const char *line, size_t len)
 		 * arrives implausibly fast still finds someone waiting.
 		 */
 		if (inflight_add(&d->pending, INFLIGHT_CONNECT, cmd.id, c,
-		    &cmd.addr, 0, now_mono()) < 0) {
+		    &cmd.address, 0, now_mono()) < 0) {
 			reply(d, c, proto_error(cmd.id, "busy",
 			    "too many operations in flight"));
 			return;
 		}
 
-		if (btmgr_connect_start(d->last.adapter.node, &cmd.addr) < 0) {
+		if (btmgr_connect_start(d->last.adapter.node, &cmd.address) < 0) {
 			(void)inflight_take(&d->pending, INFLIGHT_CONNECT,
-			    &cmd.addr);
+			    &cmd.address);
 			reply(d, c, proto_error(cmd.id, "io_error",
 			    strerror(errno)));
 			return;
@@ -1332,15 +1332,15 @@ handle_line(struct daemon *d, struct client *c, const char *line, size_t len)
 		uint16_t	handle = 0;
 		int		i, found = 0;
 
-		if (!cmd.has_addr) {
-			reply(d, c, proto_error(cmd.id, "bad_addr",
-			    "disconnect requires addr"));
+		if (!cmd.has_address) {
+			reply(d, c, proto_error(cmd.id, "bad_address",
+			    "disconnect requires address"));
 			return;
 		}
 
 		/* The wire protocol speaks addresses; HCI wants a handle. */
 		for (i = 0; i < d->last.nconns; i++) {
-			if (bdaddr_same(&d->last.conns[i].bdaddr, &cmd.addr)) {
+			if (bdaddr_same(&d->last.conns[i].bdaddr, &cmd.address)) {
 				handle = d->last.conns[i].handle;
 				found = 1;
 				break;
@@ -1353,7 +1353,7 @@ handle_line(struct daemon *d, struct client *c, const char *line, size_t len)
 		}
 
 		if (inflight_add(&d->pending, INFLIGHT_DISCONNECT, cmd.id, c,
-		    &cmd.addr, handle, now_mono()) < 0) {
+		    &cmd.address, handle, now_mono()) < 0) {
 			reply(d, c, proto_error(cmd.id, "busy", NULL));
 			return;
 		}

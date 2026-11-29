@@ -69,37 +69,37 @@ char		*store_emit(const struct store *st, size_t *lenp);
 int		 store_dirty(const struct store *st);
 size_t		 store_count(const struct store *st);
 
-int		 store_has(const struct store *st, const uint8_t *addr);
+int		 store_has(const struct store *st, const uint8_t *address);
 
 /* All NULL or 0 when there is no such device. Strings die with the model. */
-const char	*store_name(const struct store *st, const uint8_t *addr);
-const char	*store_alias(const struct store *st, const uint8_t *addr);
-const char	*store_type(const struct store *st, const uint8_t *addr);
-int64_t		 store_first_seen(const struct store *st, const uint8_t *addr);
+const char	*store_name(const struct store *st, const uint8_t *address);
+const char	*store_alias(const struct store *st, const uint8_t *address);
+const char	*store_type(const struct store *st, const uint8_t *address);
+int64_t		 store_first_seen(const struct store *st, const uint8_t *address);
 int64_t		 store_last_connected(const struct store *st,
-		     const uint8_t *addr);
+		     const uint8_t *address);
 int		 store_auto_connect(const struct store *st,
-		     const uint8_t *addr);
+		     const uint8_t *address);
 
-size_t		 store_addrs(const struct store *st,
-		     uint8_t (*out)[BTMGR_ADDR_LEN], size_t max);
+size_t		 store_addresses(const struct store *st,
+		     uint8_t (*out)[BTMGR_ADDRESS_LEN], size_t max);
 
 /*
- * Add or update the metadata for addr. name, alias and type may be NULL to
+ * Add or update the metadata for address. name, alias and type may be NULL to
  * leave that field alone on an existing device. first_seen is set to now only
  * when the device is new; now is ignored otherwise.
  *
  * type is the B5.3 vocabulary as a string, which is what goes on the wire, and
  * keeps this module clear of the HCI headers.
  */
-enum store_result store_set(struct store *st, const uint8_t *addr,
+enum store_result store_set(struct store *st, const uint8_t *address,
 		     const char *name, const char *alias, const char *type,
 		     int64_t now);
 
-enum store_result store_touch_connected(struct store *st, const uint8_t *addr,
+enum store_result store_touch_connected(struct store *st, const uint8_t *address,
 		     int64_t when);
 enum store_result store_set_auto_connect(struct store *st,
-		     const uint8_t *addr, int on);
-enum store_result store_remove(struct store *st, const uint8_t *addr);
+		     const uint8_t *address, int on);
+enum store_result store_remove(struct store *st, const uint8_t *address);
 
 #endif /* !BTMGR_STORE_H_ */

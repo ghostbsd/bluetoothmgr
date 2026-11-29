@@ -48,8 +48,8 @@ static void	 scratch_paths(struct btmgr_paths *paths, const char *root);
 static char	*slurp(const char *path);
 
 /* A documentation address, in bdaddr_t storage order. */
-static const uint8_t	 speaker_addr[6] = { 0x02, 0x22, 0x11, 0xcc, 0xbb, 0xaa };
-static const uint8_t	 defaddr[6] = { 0, 0, 0, 0, 0, 0 };
+static const uint8_t	 speaker_address[6] = { 0x02, 0x22, 0x11, 0xcc, 0xbb, 0xaa };
+static const uint8_t	 default_address[6] = { 0, 0, 0, 0, 0, 0 };
 
 /*
  * The fake service control. reload_fails makes step 4 fail, which is the A6.3
@@ -227,7 +227,7 @@ test_order(const char *scratch)
 		return;
 	}
 
-	ok(pairing_begin(&paths, &ops, speaker_addr, "Soundbar X900", "0000",
+	ok(pairing_begin(&paths, &ops, speaker_address, "Soundbar X900", "0000",
 	    &state, &report) == PAIR_PARKED, "begin parks the pairing");
 	eq(report.trace, "alias,hosts,secd,reload",
 	    "and did alias, hosts, hcsecd.conf, reload, in that order");
@@ -283,7 +283,7 @@ test_bare_root(const char *scratch)
 
 	scratch_paths(&paths, root);
 
-	ok(pairing_begin(&paths, &ops, speaker_addr, "Soundbar X900", "0000",
+	ok(pairing_begin(&paths, &ops, speaker_address, "Soundbar X900", "0000",
 	    &state, &report) == PAIR_PARKED,
 	    "begin parks even though no directory existed");
 	eq(report.trace, "alias,hosts,secd,reload", "having done every step");
@@ -317,7 +317,7 @@ test_reload_failure(const char *scratch)
 		return;
 	}
 
-	ok(pairing_begin(&paths, &ops, speaker_addr, "Soundbar X900", "0000",
+	ok(pairing_begin(&paths, &ops, speaker_address, "Soundbar X900", "0000",
 	    &state, &report) == PAIR_ERROR, "begin reports failure");
 	ok(strstr(report.trace, "reload-failed") != NULL,
 	    "the trace names the failed reload");
@@ -353,7 +353,7 @@ test_no_hcsecd(const char *scratch)
 		return;
 	}
 
-	ok(pairing_begin(&paths, &ops, speaker_addr, "Soundbar X900", "0000",
+	ok(pairing_begin(&paths, &ops, speaker_address, "Soundbar X900", "0000",
 	    &state, &report) == PAIR_NO_HCSECD,
 	    "begin reports PAIR_NO_HCSECD, not a generic failure");
 	eq(report.trace, "no-hcsecd", "and does nothing else");
@@ -382,12 +382,12 @@ test_default_entry(const char *scratch)
 
 	printf("\nA1.2.1 the default entry is refused\n");
 
-	if (seed(scratch, "defaddr", &paths) != 0) {
+	if (seed(scratch, "default_address", &paths) != 0) {
 		ok(0, "could not seed the sandbox");
 		return;
 	}
 
-	ok(pairing_begin(&paths, &ops, defaddr, "Nope", NULL, &state,
+	ok(pairing_begin(&paths, &ops, default_address, "Nope", NULL, &state,
 	    &report) == PAIR_REFUSED, "begin refuses 00:00:00:00:00:00");
 	ok(report.rolled_back == 1, "and rolls back what it had written");
 
@@ -414,7 +414,7 @@ test_abort(const char *scratch)
 		return;
 	}
 
-	ok(pairing_begin(&paths, &ops, speaker_addr, "Soundbar X900", NULL, &state,
+	ok(pairing_begin(&paths, &ops, speaker_address, "Soundbar X900", NULL, &state,
 	    &report) == PAIR_PARKED, "a pairing is parked");
 
 	ok(pairing_abort(&paths, &ops, &state, &report) == PAIR_DONE,
@@ -455,14 +455,14 @@ test_repair(const char *scratch)
 		return;
 	}
 
-	ok(pairing_begin(&paths, &ops, speaker_addr, "Soundbar X900", "0000",
+	ok(pairing_begin(&paths, &ops, speaker_address, "Soundbar X900", "0000",
 	    &state, &report) == PAIR_PARKED, "the first pairing parks");
 	ok(pairing_complete(&paths, &ops, &state, "Soundbar X900", "speaker",
 	    1000, &report) == PAIR_DONE, "and completes");
 	first = slurp(paths.hcsecd);
 
 	/* Now pair again, and abort. Rollback must restore the FIRST state. */
-	ok(pairing_begin(&paths, &ops, speaker_addr, "Soundbar X900", "9999",
+	ok(pairing_begin(&paths, &ops, speaker_address, "Soundbar X900", "9999",
 	    &state, &report) == PAIR_PARKED, "a second pairing parks");
 	second = slurp(paths.hcsecd);
 	ok(strstr(second, "\"9999\"") != NULL, "with the new PIN written");
@@ -482,8 +482,8 @@ static void
 test_store_load(const char *scratch)
 {
 	static const char	 bad_name[] = "{\"version\":1,\"devices\":"
-	    "[{\"addr\":\"aa:bb:cc:11:22:02\",\"name\":5}]}\n";
-	static const uint8_t	 address[BTMGR_ADDR_LEN] =
+	    "[{\"address\":\"aa:bb:cc:11:22:02\",\"name\":5}]}\n";
+	static const uint8_t	 address[BTMGR_ADDRESS_LEN] =
 	    { 0x02, 0x22, 0x11, 0xcc, 0xbb, 0xaa };
 	struct btmgr_paths	 paths;
 	struct store		*store;
@@ -535,7 +535,7 @@ test_flush_warning_kept(const char *scratch)
 		ok(0, "could not seed the sandbox");
 		return;
 	}
-	if (pairing_begin(&paths, &ops, speaker_addr, "Soundbar X900", "0000",
+	if (pairing_begin(&paths, &ops, speaker_address, "Soundbar X900", "0000",
 	    &state, &report) != PAIR_PARKED) {
 		ok(0, "could not park the pairing");
 		return;
@@ -574,7 +574,7 @@ test_unreadable_hosts(const char *scratch)
 	}
 
 	(void)chmod(paths.hosts, 0);
-	ok(pairing_begin(&paths, &ops, speaker_addr, "Soundbar X900", "0000",
+	ok(pairing_begin(&paths, &ops, speaker_address, "Soundbar X900", "0000",
 	    &state, &report) == PAIR_ERROR, "pairing fails");
 	(void)chmod(paths.hosts, BTMGR_MODE_HOSTS);
 

@@ -26,7 +26,7 @@ static struct inflight	taken;
 
 int
 inflight_add(struct inflight_table *t, enum inflight_kind kind, int id,
-    struct client *c, const bdaddr_t *addr, uint16_t handle, time_t now)
+    struct client *c, const bdaddr_t *address, uint16_t handle, time_t now)
 {
 	int	i;
 
@@ -39,8 +39,8 @@ inflight_add(struct inflight_table *t, enum inflight_kind kind, int id,
 		t->e[i].kind = kind;
 		t->e[i].id = id;
 		t->e[i].client = c;
-		if (addr != NULL)
-			bdaddr_copy(&t->e[i].addr, addr);
+		if (address != NULL)
+			bdaddr_copy(&t->e[i].address, address);
 		t->e[i].handle = handle;
 		t->e[i].deadline = now + INFLIGHT_TIMEOUT_SEC;
 
@@ -52,14 +52,14 @@ inflight_add(struct inflight_table *t, enum inflight_kind kind, int id,
 
 struct inflight *
 inflight_take(struct inflight_table *t, enum inflight_kind kind,
-    const bdaddr_t *addr)
+    const bdaddr_t *address)
 {
 	int	i;
 
 	for (i = 0; i < INFLIGHT_MAX; i++) {
 		if (!t->e[i].used || t->e[i].kind != kind)
 			continue;
-		if (!bdaddr_same(&t->e[i].addr, addr))
+		if (!bdaddr_same(&t->e[i].address, address))
 			continue;
 
 		taken = t->e[i];

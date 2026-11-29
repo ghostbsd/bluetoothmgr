@@ -63,7 +63,7 @@ eq(const char *got, const char *want, const char *what)
 }
 
 /* The address behind bt-112233, in bdaddr_t storage order. */
-static const uint8_t	 addr[6] = { 0x33, 0x22, 0x11, 0xcc, 0xbb, 0xaa };
+static const uint8_t	 address[6] = { 0x33, 0x22, 0x11, 0xcc, 0xbb, 0xaa };
 
 /*
  * Fill a buffer with a non-NUL pattern, NUL terminated so a comparison on it
@@ -104,7 +104,7 @@ alias_eq(const char *name, const char *want, const char *what)
 
 	poison(out, sizeof(out));
 
-	if (btmgr_alias_from_name(name, addr, out, sizeof(out)) != 0) {
+	if (btmgr_alias_from_name(name, address, out, sizeof(out)) != 0) {
 		ok(0, "%s (call failed: %s)", what, strerror(errno));
 		return;
 	}
@@ -245,7 +245,7 @@ test_alias(void)
 	 * "left untouched" is a claim the check can actually see.
 	 */
 	poison(out, sizeof(out));
-	ok(btmgr_alias_from_name("speaker", addr, out, sizeof(out)) == 0,
+	ok(btmgr_alias_from_name("speaker", address, out, sizeof(out)) == 0,
 	    "a call that will be followed by refusals succeeds");
 	eq(out, "speaker", "and leaves its result");
 
@@ -255,7 +255,7 @@ test_alias(void)
 	eq(out, "speaker", "and that refusal leaves out as it was");
 
 	errno = 0;
-	ok(btmgr_alias_from_name("x", addr, out, BTMGR_ALIAS_MAX) == -1 &&
+	ok(btmgr_alias_from_name("x", address, out, BTMGR_ALIAS_MAX) == -1 &&
 	    errno == ENAMETOOLONG, "a buffer without room for the NUL is refused");
 	eq(out, "speaker", "and so does that one");
 }
@@ -309,31 +309,31 @@ test_suffix(void)
 }
 
 static void
-test_addrlike(void)
+test_address_like(void)
 {
 
 	printf("\nA2.5 aliases that bt_aton would eat\n");
 
-	ok(btmgr_alias_is_addrlike("00:11:22:33:44:55"),
+	ok(btmgr_alias_is_address_like("00:11:22:33:44:55"),
 	    "a full address is address-like");
-	ok(btmgr_alias_is_addrlike("1:2:3:4:5:6"),
+	ok(btmgr_alias_is_address_like("1:2:3:4:5:6"),
 	    "so is the short form, which bt_aton also accepts");
-	ok(btmgr_alias_is_addrlike("aB:cD:eF:01:23:45"),
+	ok(btmgr_alias_is_address_like("aB:cD:eF:01:23:45"),
 	    "hex case does not matter");
 
-	ok(!btmgr_alias_is_addrlike("00:11:22:33:44"),
+	ok(!btmgr_alias_is_address_like("00:11:22:33:44"),
 	    "five fields are not");
-	ok(!btmgr_alias_is_addrlike("00:11:22:33:44:55:66"),
+	ok(!btmgr_alias_is_address_like("00:11:22:33:44:55:66"),
 	    "seven fields are not");
-	ok(!btmgr_alias_is_addrlike("000:11:22:33:44:55"),
+	ok(!btmgr_alias_is_address_like("000:11:22:33:44:55"),
 	    "a three digit field is not");
-	ok(!btmgr_alias_is_addrlike("00:11:22:33:44:5g"),
+	ok(!btmgr_alias_is_address_like("00:11:22:33:44:5g"),
 	    "a non-hex digit is not");
-	ok(!btmgr_alias_is_addrlike("00:11:22:33:44:55 "),
+	ok(!btmgr_alias_is_address_like("00:11:22:33:44:55 "),
 	    "trailing text is not");
-	ok(!btmgr_alias_is_addrlike("speaker"), "an ordinary alias is not");
-	ok(!btmgr_alias_is_addrlike(""), "the empty string is not");
-	ok(!btmgr_alias_is_addrlike(NULL), "NULL is not");
+	ok(!btmgr_alias_is_address_like("speaker"), "an ordinary alias is not");
+	ok(!btmgr_alias_is_address_like(""), "the empty string is not");
+	ok(!btmgr_alias_is_address_like(NULL), "NULL is not");
 
 	/* The reason A2.5 is belt and braces rather than the only guard. */
 	alias_eq("00:11:22:33:44:55", "00_11_22_33_44_5",
@@ -423,7 +423,7 @@ main(void)
 	test_quoted();
 	test_alias();
 	test_suffix();
-	test_addrlike();
+	test_address_like();
 	test_valid();
 	test_utf8();
 

@@ -63,32 +63,32 @@ char		*hosts_emit(const struct hosts_db *db, size_t *lenp);
 int		 hosts_dirty(const struct hosts_db *db);
 
 /*
- * The alias currently recorded for addr, or NULL. Points into the model and
- * dies with it. addr is a bdaddr_t's six bytes, b[0] first.
+ * The alias currently recorded for address, or NULL. Points into the model and
+ * dies with it. address is a bdaddr_t's six bytes, b[0] first.
  */
 const char	*hosts_alias_for(const struct hosts_db *db,
-		     const uint8_t *addr);
+		     const uint8_t *address);
 
-/* Non-zero if we authored the record for addr. */
+/* Non-zero if we authored the record for address. */
 int		 hosts_is_managed(const struct hosts_db *db,
-		     const uint8_t *addr);
+		     const uint8_t *address);
 
 /*
  * Choose an alias for name that no other record in db already uses, per A2.4.
  * Sanitises through btmgr_alias_from_name(), then appends 2, 3, 4 and so on
  * until it finds one free, comparing case-insensitively against every name and
- * alias in the file. The record for addr itself is not a collision, so asking
+ * alias in the file. The record for address itself is not a collision, so asking
  * twice for the same device is stable.
  *
  * out needs BTMGR_ALIAS_BUFSZ. Returns 0, or -1 with errno set, EADDRNOTAVAIL
  * if every variant it is willing to try is taken.
  */
 int		 hosts_alloc_alias(const struct hosts_db *db,
-		     const char *name, const uint8_t *addr,
+		     const char *name, const uint8_t *address,
 		     char *out, size_t outlen);
 
 /*
- * Record alias for addr. alias must satisfy btmgr_alias_is_valid(), so pass
+ * Record alias for address. alias must satisfy btmgr_alias_is_valid(), so pass
  * what hosts_alloc_alias() gave you.
  *
  * A record we already own is updated. A record we do not own is left alone and
@@ -96,14 +96,14 @@ int		 hosts_alloc_alias(const struct hosts_db *db,
  * not ours to rewrite; force takes it over anyway and is for a rename the user
  * explicitly asked for. A new record is appended with its marker.
  */
-enum hosts_result hosts_set(struct hosts_db *db, const uint8_t *addr,
+enum hosts_result hosts_set(struct hosts_db *db, const uint8_t *address,
 		     const char *alias, int force);
 
 /*
- * Drop the record for addr. Only a record we own is removed unless force is
+ * Drop the record for address. Only a record we own is removed unless force is
  * set. Returns HOSTS_UNCHANGED when there was nothing there.
  */
-enum hosts_result hosts_remove(struct hosts_db *db, const uint8_t *addr,
+enum hosts_result hosts_remove(struct hosts_db *db, const uint8_t *address,
 		     int force);
 
 #endif /* !BTMGR_HOSTS_H_ */

@@ -27,7 +27,7 @@ static void	 ok(int cond, const char *fmt, ...) __printflike(2, 3);
 static void	 eq(const char *got, const char *want, const char *what);
 static int	 has(const char *hay, const char *needle);
 
-static const uint8_t	 speaker_addr[6] = { 0x02, 0x22, 0x11, 0xcc, 0xbb, 0xaa };
+static const uint8_t	 speaker_address[6] = { 0x02, 0x22, 0x11, 0xcc, 0xbb, 0xaa };
 static const uint8_t	 phones[6] = { 0x01, 0x22, 0x11, 0xcc, 0xbb, 0x0a };
 static const uint8_t	 absent[6] = { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06 };
 
@@ -107,16 +107,16 @@ test_set_and_roundtrip(void)
 	printf("\nA4.1 metadata, and a stable round trip\n");
 
 	st = store_new();
-	ok(store_set(st, speaker_addr, "Soundbar X900", "Soundbar_X900", "speaker",
+	ok(store_set(st, speaker_address, "Soundbar X900", "Soundbar_X900", "speaker",
 	    1000) == STORE_CHANGED, "a new device is added");
 	ok(store_dirty(st), "which dirties the store");
 	ok(store_count(st) == 1, "and there is one device");
-	eq(store_name(st, speaker_addr), "Soundbar X900", "the name is kept");
-	eq(store_alias(st, speaker_addr), "Soundbar_X900", "the alias is kept");
-	eq(store_type(st, speaker_addr), "speaker", "the type is kept");
-	ok(store_first_seen(st, speaker_addr) == 1000, "first_seen is set to now");
-	ok(store_last_connected(st, speaker_addr) == 0, "last_connected starts at never");
-	ok(!store_auto_connect(st, speaker_addr), "auto_connect starts off");
+	eq(store_name(st, speaker_address), "Soundbar X900", "the name is kept");
+	eq(store_alias(st, speaker_address), "Soundbar_X900", "the alias is kept");
+	eq(store_type(st, speaker_address), "speaker", "the type is kept");
+	ok(store_first_seen(st, speaker_address) == 1000, "first_seen is set to now");
+	ok(store_last_connected(st, speaker_address) == 0, "last_connected starts at never");
+	ok(!store_auto_connect(st, speaker_address), "auto_connect starts off");
 
 	/* A0.5 needs byte-stable rendering from one model. */
 	out = store_emit(st, NULL);
@@ -128,23 +128,23 @@ test_set_and_roundtrip(void)
 	store_free(st);
 	st = store_parse(out, NULL, NULL);
 	free(out);
-	eq(store_name(st, speaker_addr), "Soundbar X900", "the name survives a round trip");
-	eq(store_alias(st, speaker_addr), "Soundbar_X900", "so does the alias");
-	eq(store_type(st, speaker_addr), "speaker", "so does the type");
-	ok(store_first_seen(st, speaker_addr) == 1000, "so does first_seen");
+	eq(store_name(st, speaker_address), "Soundbar X900", "the name survives a round trip");
+	eq(store_alias(st, speaker_address), "Soundbar_X900", "so does the alias");
+	eq(store_type(st, speaker_address), "speaker", "so does the type");
+	ok(store_first_seen(st, speaker_address) == 1000, "so does first_seen");
 	ok(!store_dirty(st), "and parsing does not dirty the store");
 
 	/* A0.5: setting the same values again must not dirty anything. */
-	ok(store_set(st, speaker_addr, "Soundbar X900", "Soundbar_X900", "speaker",
+	ok(store_set(st, speaker_address, "Soundbar X900", "Soundbar_X900", "speaker",
 	    9999) == STORE_UNCHANGED, "setting identical values reports unchanged");
 	ok(!store_dirty(st), "and leaves the store clean");
-	ok(store_first_seen(st, speaker_addr) == 1000,
+	ok(store_first_seen(st, speaker_address) == 1000,
 	    "with first_seen untouched, since the device is not new");
 
-	ok(store_set(st, speaker_addr, "Renamed", NULL, NULL, 0) == STORE_CHANGED,
+	ok(store_set(st, speaker_address, "Renamed", NULL, NULL, 0) == STORE_CHANGED,
 	    "a changed name updates");
-	eq(store_name(st, speaker_addr), "Renamed", "to the new value");
-	eq(store_alias(st, speaker_addr), "Soundbar_X900",
+	eq(store_name(st, speaker_address), "Renamed", "to the new value");
+	eq(store_alias(st, speaker_address), "Soundbar_X900",
 	    "while a NULL field leaves the old value alone");
 	store_free(st);
 }
@@ -164,24 +164,24 @@ test_mutators(void)
 	ok(store_remove(st, absent) == STORE_ABSENT, "so does removing one");
 	ok(!store_dirty(st), "and none of those dirtied the store");
 
-	store_set(st, speaker_addr, "Z", "z", "speaker", 100);
-	ok(store_touch_connected(st, speaker_addr, 200) == STORE_CHANGED,
+	store_set(st, speaker_address, "Z", "z", "speaker", 100);
+	ok(store_touch_connected(st, speaker_address, 200) == STORE_CHANGED,
 	    "a connection time is recorded");
-	ok(store_last_connected(st, speaker_addr) == 200, "and read back");
-	ok(store_touch_connected(st, speaker_addr, 200) == STORE_UNCHANGED,
+	ok(store_last_connected(st, speaker_address) == 200, "and read back");
+	ok(store_touch_connected(st, speaker_address, 200) == STORE_UNCHANGED,
 	    "recording the same time again is unchanged");
 
-	ok(store_set_auto_connect(st, speaker_addr, 1) == STORE_CHANGED,
+	ok(store_set_auto_connect(st, speaker_address, 1) == STORE_CHANGED,
 	    "auto-connect is turned on");
-	ok(store_auto_connect(st, speaker_addr), "and reads back on");
-	ok(store_set_auto_connect(st, speaker_addr, 1) == STORE_UNCHANGED,
+	ok(store_auto_connect(st, speaker_address), "and reads back on");
+	ok(store_set_auto_connect(st, speaker_address, 1) == STORE_UNCHANGED,
 	    "turning it on again is unchanged");
-	ok(store_set_auto_connect(st, speaker_addr, 0) == STORE_CHANGED,
+	ok(store_set_auto_connect(st, speaker_address, 0) == STORE_CHANGED,
 	    "and it can be turned off");
 
-	ok(store_remove(st, speaker_addr) == STORE_CHANGED, "the device is removed");
+	ok(store_remove(st, speaker_address) == STORE_CHANGED, "the device is removed");
 	ok(store_count(st) == 0, "leaving none");
-	ok(!store_has(st, speaker_addr), "and it is no longer found");
+	ok(!store_has(st, speaker_address), "and it is no longer found");
 	store_free(st);
 }
 
@@ -195,12 +195,12 @@ test_no_secrets(void)
 	printf("\nA4.1 no PINs, no link keys\n");
 
 	st = store_parse("{\"version\":1,\"devices\":[{"
-	    "\"addr\":\"aa:bb:cc:11:22:02\",\"name\":\"Z\","
+	    "\"address\":\"aa:bb:cc:11:22:02\",\"name\":\"Z\","
 	    "\"pin\":\"1234\",\"key\":\"00112233445566778899aabbccddeeff\","
 	    "\"link_key\":\"deadbeef\"}]}", NULL, NULL);
 
 	ok(store_count(st) == 1, "a device carrying secrets still parses");
-	eq(store_name(st, speaker_addr), "Z", "and its real metadata is read");
+	eq(store_name(st, speaker_address), "Z", "and its real metadata is read");
 
 	out = store_emit(st, NULL);
 	ok(!has(out, "1234"), "but the pin is gone from the next write");
@@ -254,37 +254,43 @@ test_malformed(void)
 
 	/* One bad entry must not cost the good ones. */
 	st = store_parse("{\"version\":1,\"devices\":["
-	    "{\"addr\":\"aa:bb:cc:11:22:02\",\"name\":\"good\"},"
-	    "{\"addr\":\"not an address\"},"
-	    "{\"name\":\"no addr\"},"
+	    "{\"address\":\"aa:bb:cc:11:22:02\",\"name\":\"good\"},"
+	    "{\"address\":\"not an address\"},"
+	    "{\"name\":\"no address\"},"
 	    "\"not even an object\","
-	    "{\"addr\":\"0a:bb:cc:11:22:01\",\"name\":\"also good\"}"
+	    "{\"address\":\"0a:bb:cc:11:22:01\",\"name\":\"also good\"}"
 	    "]}", &bad, &skip);
 	ok(bad == 0, "a file with some bad entries is not itself malformed");
 	ok(skip == 3, "the three unusable entries are counted");
 	ok(store_count(st) == 2, "and the two good ones are kept");
-	eq(store_name(st, speaker_addr), "good", "the first good one is there");
+	eq(store_name(st, speaker_address), "good", "the first good one is there");
 	eq(store_name(st, phones), "also good", "and so is the last");
 	store_free(st);
 
 	/* Two records for one device would be ambiguous. */
 	st = store_parse("{\"version\":1,\"devices\":["
-	    "{\"addr\":\"aa:bb:cc:11:22:02\",\"name\":\"first\"},"
-	    "{\"addr\":\"aa:bb:cc:11:22:02\",\"name\":\"second\"}]}",
+	    "{\"address\":\"aa:bb:cc:11:22:02\",\"name\":\"first\"},"
+	    "{\"address\":\"aa:bb:cc:11:22:02\",\"name\":\"second\"}]}",
 	    &bad, &skip);
 	ok(store_count(st) == 1 && skip == 1,
 	    "a duplicate address is skipped, not stored twice");
-	eq(store_name(st, speaker_addr), "first", "keeping the first");
+	eq(store_name(st, speaker_address), "first", "keeping the first");
+	store_free(st);
+
+	st = store_parse("{\"version\":1,\"devices\":["
+	    "{\"addr\":\"aa:bb:cc:11:22:02\",\"name\":\"old key\"}]}", &bad, &skip);
+	ok(store_count(st) == 1 && skip == 0, "an entry with the old \"addr\" key is still read");
+	eq(store_name(st, speaker_address), "old key", "with its fields");
 	store_free(st);
 
 	/* A wrong field type is ignored rather than taken as a value. */
 	st = store_parse("{\"version\":1,\"devices\":[{"
-	    "\"addr\":\"aa:bb:cc:11:22:02\",\"name\":42,"
+	    "\"address\":\"aa:bb:cc:11:22:02\",\"name\":42,"
 	    "\"first_seen\":\"soon\",\"auto_connect\":\"yes\"}]}", &bad, &skip);
 	ok(store_count(st) == 1 && skip == 0, "the entry is still usable");
-	ok(store_name(st, speaker_addr) == NULL, "a non-string name is ignored");
-	ok(store_first_seen(st, speaker_addr) == 0, "a non-integer time is ignored");
-	ok(!store_auto_connect(st, speaker_addr), "a non-boolean flag is ignored");
+	ok(store_name(st, speaker_address) == NULL, "a non-string name is ignored");
+	ok(store_first_seen(st, speaker_address) == 0, "a non-integer time is ignored");
+	ok(!store_auto_connect(st, speaker_address), "a non-boolean flag is ignored");
 	store_free(st);
 }
 
@@ -292,21 +298,21 @@ static void
 test_order(void)
 {
 	struct store	*st;
-	uint8_t		 got[4][BTMGR_ADDR_LEN];
-	char		 s[BTMGR_ADDR_BUFSZ];
+	uint8_t		 got[4][BTMGR_ADDRESS_LEN];
+	char		 s[BTMGR_ADDRESS_BUFSZ];
 
 	printf("\ndevice order\n");
 
 	st = store_new();
-	store_set(st, speaker_addr, "Z", NULL, NULL, 1);
+	store_set(st, speaker_address, "Z", NULL, NULL, 1);
 	store_set(st, phones, "P", NULL, NULL, 2);
 
-	ok(store_addrs(st, got, 4) == 2, "both devices are listed");
-	btmgr_addr_format(got[0], s, sizeof(s));
+	ok(store_addresses(st, got, 4) == 2, "both devices are listed");
+	btmgr_address_format(got[0], s, sizeof(s));
 	eq(s, "aa:bb:cc:11:22:02", "in insertion order, not sorted");
-	btmgr_addr_format(got[1], s, sizeof(s));
+	btmgr_address_format(got[1], s, sizeof(s));
 	eq(s, "0a:bb:cc:11:22:01", "with the second one second");
-	ok(store_addrs(st, NULL, 0) == 2, "a NULL buffer still counts them");
+	ok(store_addresses(st, NULL, 0) == 2, "a NULL buffer still counts them");
 	store_free(st);
 }
 

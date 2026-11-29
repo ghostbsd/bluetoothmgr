@@ -281,15 +281,15 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 |---|---|---|
 | `get_state` | | Full snapshot, same shape as the `state` event |
 | `scan` | `action`: `start`\|`stop`, `duration` | Inquiry. Results arrive as `device_found` events |
-| `connect` | `addr` | |
-| `disconnect` | `addr` | |
-| `pair` | `addr`, `pin`, `name` | Executes A6 in full |
-| `remove` | `addr` | Drops the `hcsecd.conf` block and the store entry |
+| `connect` | `address` | |
+| `disconnect` | `address` | |
+| `pair` | `address`, `pin`, `name` | Executes A6 in full |
+| `remove` | `address` | Drops the `hcsecd.conf` block and the store entry |
 | `set_power` | `on` | See A8.5 |
 | `set_discoverable` | `timeout` or `on` | `timeout` 0 means off, and must be 0..3600. A request with neither field is `bad_json` |
-| `set_alias` | `addr`, `alias` | Subject to A2.3 |
-| `set_trusted` | `addr`, `trusted` | Store only, no HCI effect |
-| `confirm` | `addr`, `accept` | Answers a `pairing_confirm` event (C5.5) |
+| `set_alias` | `address`, `alias` | Subject to A2.3 |
+| `set_trusted` | `address`, `trusted` | Store only, no HCI effect |
+| `confirm` | `address`, `accept` | Answers a `pairing_confirm` event (C5.5) |
 
 - **B4.1** A request refused per A5.3 must get error `not_permitted`.
 - **B4.2** `scan` while a scan is running must be idempotent, not an error.
@@ -327,13 +327,13 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
   "discoverable": false,
   "scanning": false,
   "adapter": {
-    "addr": "aa:bb:cc:11:22:03",
+    "address": "aa:bb:cc:11:22:03",
     "name": "example-pc",
     "node": "ubt0hci"
   },
   "devices": [
     {
-      "addr": "0a:bb:cc:11:22:01",
+      "address": "0a:bb:cc:11:22:01",
       "name": "Headset H200",
       "alias": "headphones",
       "type": "headset",
@@ -347,7 +347,7 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 }
 ```
 
-- **B5.1** `addr` is the only stable identity. Everything else may change.
+- **B5.1** `address` is the only stable identity. Everything else may change.
 - **B5.2** `paired` means a block exists in `hcsecd.conf`.
 - **B5.3** `type` is derived from the class of device major field: `headset`,
   `headphones`, `speaker`, `keyboard`, `mouse`, `phone`, `computer`, `av`,
@@ -362,7 +362,7 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 | `missing_id` | The request has no valid `id` |
 | `missing_cmd` | The request has no `cmd` |
 | `not_found` | Unknown request, or unknown address |
-| `bad_addr` | `addr` is not a valid address |
+| `bad_address` | `address` is not a valid address |
 | `not_permitted` | Peer failed the A5.3 check |
 | `no_adapter` | No adapter present |
 | `powered_off` | The adapter is present but powered off |

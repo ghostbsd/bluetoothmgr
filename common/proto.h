@@ -54,8 +54,8 @@ struct proto_cmd {
 	char		name[BTMGR_CMD_NAME_MAX];
 
 	/* Optional fields. has_* says whether the client supplied them. */
-	int		has_addr;
-	bdaddr_t	addr;
+	int		has_address;
+	bdaddr_t	address;
 	int		has_timeout;
 	int		timeout;
 	int		has_on;
@@ -95,7 +95,7 @@ enum proto_msg_kind {
 
 /* One live connection from a state event, mirroring struct btmgr_conn. */
 struct proto_connection {
-	bdaddr_t	addr;
+	bdaddr_t	address;
 	int		handle;
 	int		acl;		/* link "acl", otherwise "sco" */
 	int		encrypted;
@@ -106,7 +106,7 @@ struct proto_connection {
 
 /* One device from a state event's devices array. */
 struct proto_device {
-	bdaddr_t	addr;
+	bdaddr_t	address;
 	char		name[BTMGR_NAME_SIZE];
 	char		alias[BTMGR_ALIAS_BUFSZ];
 	char		type[BTMGR_TYPE_NAME_MAX];
@@ -120,7 +120,7 @@ struct proto_adapter_state {
 	int	config_readable;
 
 	/* The adapter object, present only while adapter_present. */
-	bdaddr_t	addr;
+	bdaddr_t	address;
 	char		name[BTMGR_NAME_SIZE];
 	char		node[HCI_DEVNAME_SIZE];
 
@@ -140,7 +140,7 @@ struct proto_adapter_state {
 
 /* A device_found event. device_class is low byte first, as HCI sends it. */
 struct proto_found_device {
-	bdaddr_t	addr;
+	bdaddr_t	address;
 	uint8_t		device_class[NG_HCI_CLASS_SIZE];
 	char		type[BTMGR_TYPE_NAME_MAX];
 };

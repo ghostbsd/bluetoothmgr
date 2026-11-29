@@ -67,7 +67,7 @@
 #define	BTMGR_MAX_DEVICES	64
 
 #define	BTMGR_NAME_SIZE		(NG_HCI_UNIT_NAME_SIZE + 1)	/* 249 */
-#define	BTMGR_ADDR_STRSIZE	18	/* "00:11:22:33:44:55" + NUL */
+#define	BTMGR_ADDRESS_STRSIZE	18	/* "00:11:22:33:44:55" + NUL */
 
 /*
  * Device type, derived from the class of device. SPEC.md B5.3.

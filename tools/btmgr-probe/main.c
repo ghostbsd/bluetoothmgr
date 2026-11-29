@@ -7,7 +7,7 @@
  * works, the foundation the daemon is built on works.
  *
  *	btmgr-probe [adapter | conn | scan [seconds]]
- *	btmgr-probe connect <addr>
+ *	btmgr-probe connect <address>
  *	btmgr-probe disconnect <handle>
  *	btmgr-probe discoverable <on|off>
  *
@@ -76,7 +76,7 @@ usage(void)
 {
 	(void)fprintf(stderr,
 	    "usage: btmgr-probe [adapter | conn | scan [seconds]]\n"
-	    "       btmgr-probe connect <addr>        (root)\n"
+	    "       btmgr-probe connect <address>        (root)\n"
 	    "       btmgr-probe disconnect <handle>   (root)\n"
 	    "       btmgr-probe discoverable <on|off> (root)\n");
 	exit(1);
@@ -112,25 +112,25 @@ parse_positive(const char *s)
  * Connection_Complete on its event socket; here a poll keeps the CLI simple.
  */
 static void
-do_connect(const char *node, const char *addrstr)
+do_connect(const char *node, const char *address_text)
 {
 	struct btmgr_conn	conns[BTMGR_MAX_CONNS];
-	bdaddr_t		addr;
+	bdaddr_t		address;
 	int			i, n, tries;
 
-	if (!bt_aton(addrstr, &addr)) {
+	if (!bt_aton(address_text, &address)) {
 		/* Not a raw address: try /etc/bluetooth/hosts. */
-		struct hostent *he = bt_gethostbyname(addrstr);
+		struct hostent *he = bt_gethostbyname(address_text);
 
 		if (he == NULL || he->h_addr_list[0] == NULL)
-			errx(1, "cannot resolve '%s'", addrstr);
-		memcpy(&addr, he->h_addr_list[0], sizeof(addr));
+			errx(1, "cannot resolve '%s'", address_text);
+		memcpy(&address, he->h_addr_list[0], sizeof(address));
 	}
 
-	if (btmgr_connect_start(node, &addr) < 0)
+	if (btmgr_connect_start(node, &address) < 0)
 		err(1, "btmgr_connect_start (need root?)");
 
-	printf("paging %s...\n", addrstr);
+	printf("paging %s...\n", address_text);
 	(void)fflush(stdout);
 
 	for (tries = 0; tries < 20; tries++) {
@@ -141,7 +141,7 @@ do_connect(const char *node, const char *addrstr)
 			err(1, "btmgr_conn_list");
 
 		for (i = 0; i < n; i++) {
-			if (bdaddr_same(&conns[i].bdaddr, &addr)) {
+			if (bdaddr_same(&conns[i].bdaddr, &address)) {
 				printf("connected, handle %u\n",
 				    conns[i].handle);
 				return;
@@ -159,7 +159,7 @@ do_connect(const char *node, const char *addrstr)
 static int
 show_adapters(struct btmgr_adapter *ad, int *n)
 {
-	char	addr[BTMGR_ADDR_STRSIZE];
+	char	address_text[BTMGR_ADDRESS_STRSIZE];
 	int	i;
 
 	if (btmgr_adapter_list(ad, n) < 0)
@@ -173,7 +173,7 @@ show_adapters(struct btmgr_adapter *ad, int *n)
 	for (i = 0; i < *n; i++) {
 		(void)btmgr_adapter_read_details(&ad[i]);
 		printf("adapter %s\n", ad[i].node);
-		printf("  address      %s\n", bt_ntoa(&ad[i].bdaddr, addr));
+		printf("  address      %s\n", bt_ntoa(&ad[i].bdaddr, address_text));
 		printf("  name         %s\n",
 		    ad[i].name[0] != '\0' ? ad[i].name : "(unknown)");
 		printf("  state        %s\n",
@@ -192,7 +192,7 @@ static void
 show_conns(const char *node)
 {
 	struct btmgr_conn	conns[BTMGR_MAX_CONNS];
-	char			addr[BTMGR_ADDR_STRSIZE];
+	char			address_text[BTMGR_ADDRESS_STRSIZE];
 	int			n, i;
 
 	n = (int)(sizeof(conns) / sizeof(conns[0]));
@@ -202,7 +202,7 @@ show_conns(const char *node)
 	printf("connections    %d\n", n);
 	for (i = 0; i < n; i++)
 		printf("  %-17s handle=%-5u %s %s %s\n",
-		    bt_ntoa(&conns[i].bdaddr, addr),
+		    bt_ntoa(&conns[i].bdaddr, address_text),
 		    conns[i].handle,
 		    conns[i].acl ? "ACL" : "SCO",
 		    conns[i].master ? "master" : "slave",
@@ -213,7 +213,7 @@ static void
 show_scan(const char *node, int secs)
 {
 	struct btmgr_device	devs[BTMGR_MAX_SCAN];
-	char			addr[BTMGR_ADDR_STRSIZE];
+	char			address_text[BTMGR_ADDRESS_STRSIZE];
 	int			n, i;
 
 	printf("scanning %ds...\n", secs);
@@ -230,7 +230,7 @@ show_scan(const char *node, int secs)
 
 	for (i = 0; i < n; i++)
 		printf("  %-17s %-10s %02x:%02x:%02x  %s\n",
-		    bt_ntoa(&devs[i].bdaddr, addr),
+		    bt_ntoa(&devs[i].bdaddr, address_text),
 		    btmgr_type_name(devs[i].type),
 		    devs[i].devclass[2], devs[i].devclass[1],
 		    devs[i].devclass[0],

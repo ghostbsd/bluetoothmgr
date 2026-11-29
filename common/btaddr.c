@@ -30,7 +30,7 @@ btmgr_hex_digit(char ch)
 
 /* Mirrors bt_aton() at lib/libbluetooth/bluetooth.c:289. */
 int
-btmgr_addr_parse(const char *s, size_t len, uint8_t *out)
+btmgr_address_parse(const char *s, size_t len, uint8_t *out)
 {
 	size_t	 i;
 	int	 field, digits, v, b;
@@ -64,12 +64,12 @@ btmgr_addr_parse(const char *s, size_t len, uint8_t *out)
 
 /* Mirrors hcsecd's lexer rule bdaddrstring in lexer.l. */
 int
-btmgr_addr_parse_strict(const char *s, size_t len, uint8_t *out)
+btmgr_address_parse_strict(const char *s, size_t len, uint8_t *out)
 {
 	size_t	 i;
 	int	 field, hi, lo;
 
-	if (s == NULL || out == NULL || len != BTMGR_ADDR_STRLEN)
+	if (s == NULL || out == NULL || len != BTMGR_ADDRESS_STRLEN)
 		return (-1);
 
 	i = 0;
@@ -92,11 +92,11 @@ btmgr_addr_parse_strict(const char *s, size_t len, uint8_t *out)
 }
 
 void
-btmgr_addr_format(const uint8_t *addr, char *out, size_t outlen)
+btmgr_address_format(const uint8_t *address, char *out, size_t outlen)
 {
 
 	(void)snprintf(out, outlen, "%02x:%02x:%02x:%02x:%02x:%02x",
-	    (unsigned int)addr[5], (unsigned int)addr[4],
-	    (unsigned int)addr[3], (unsigned int)addr[2],
-	    (unsigned int)addr[1], (unsigned int)addr[0]);
+	    (unsigned int)address[5], (unsigned int)address[4],
+	    (unsigned int)address[3], (unsigned int)address[2],
+	    (unsigned int)address[1], (unsigned int)address[0]);
 }

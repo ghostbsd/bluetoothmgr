@@ -39,7 +39,7 @@ struct line {
 	int		 managed;	/* our marker was on the line before */
 	int		 authored;	/* we wrote or rewrote it; emit canonical */
 	int		 deleted;
-	uint8_t		 addr[6];
+	uint8_t		 address[6];
 	char		*alias;		/* the Name field */
 	char		*extra;		/* further aliases, verbatim, or NULL */
 };
@@ -53,7 +53,7 @@ struct hosts_db {
 
 static int	 split_record(const char *raw, struct line *out);
 static struct line *push_line(struct hosts_db *db);
-static struct line *find_addr(const struct hosts_db *db, const uint8_t *addr);
+static struct line *find_address(const struct hosts_db *db, const uint8_t *address);
 static int	 alias_taken(const struct hosts_db *db, const char *alias,
 		     const uint8_t *except);
 static int	 is_marker(const char *raw);
@@ -82,8 +82,8 @@ is_marker(const char *raw)
 static int
 split_record(const char *raw, struct line *out)
 {
-	const char	*p, *addr_start, *alias_start;
-	size_t		 addr_len, alias_len;
+	const char	*p, *address_start, *alias_start;
+	size_t		 address_length, alias_len;
 
 	if (strchr(raw, '#') != NULL)
 		return (-1);
@@ -92,12 +92,12 @@ split_record(const char *raw, struct line *out)
 	while (*p == ' ' || *p == '\t')
 		p++;
 
-	addr_start = p;
+	address_start = p;
 	while (*p != '\0' && *p != ' ' && *p != '\t')
 		p++;
-	addr_len = (size_t)(p - addr_start);
+	address_length = (size_t)(p - address_start);
 
-	if (addr_len == 0 || btmgr_addr_parse(addr_start, addr_len, out->addr) != 0)
+	if (address_length == 0 || btmgr_address_parse(address_start, address_length, out->address) != 0)
 		return (-1);
 
 	while (*p == ' ' || *p == '\t')
@@ -224,7 +224,7 @@ hosts_dirty(const struct hosts_db *db)
 }
 
 static struct line *
-find_addr(const struct hosts_db *db, const uint8_t *addr)
+find_address(const struct hosts_db *db, const uint8_t *address)
 {
 	size_t	 i;
 
@@ -232,7 +232,7 @@ find_addr(const struct hosts_db *db, const uint8_t *addr)
 		struct line *l = &db->lines[i];
 
 		if (l->is_record && !l->deleted &&
-		    memcmp(l->addr, addr, 6) == 0)
+		    memcmp(l->address, address, 6) == 0)
 			return (l);
 	}
 
@@ -240,17 +240,17 @@ find_addr(const struct hosts_db *db, const uint8_t *addr)
 }
 
 const char *
-hosts_alias_for(const struct hosts_db *db, const uint8_t *addr)
+hosts_alias_for(const struct hosts_db *db, const uint8_t *address)
 {
-	struct line	*l = find_addr(db, addr);
+	struct line	*l = find_address(db, address);
 
 	return (l == NULL ? NULL : l->alias);
 }
 
 int
-hosts_is_managed(const struct hosts_db *db, const uint8_t *addr)
+hosts_is_managed(const struct hosts_db *db, const uint8_t *address)
 {
-	struct line	*l = find_addr(db, addr);
+	struct line	*l = find_address(db, address);
 
 	return (l != NULL && l->managed);
 }
@@ -271,7 +271,7 @@ alias_taken(const struct hosts_db *db, const char *alias, const uint8_t *except)
 
 		if (!l->is_record || l->deleted)
 			continue;
-		if (except != NULL && memcmp(l->addr, except, 6) == 0)
+		if (except != NULL && memcmp(l->address, except, 6) == 0)
 			continue;
 		if (strcasecmp(l->alias, alias) == 0)
 			return (1);
@@ -298,12 +298,12 @@ alias_taken(const struct hosts_db *db, const char *alias, const uint8_t *except)
 
 int
 hosts_alloc_alias(const struct hosts_db *db, const char *name,
-    const uint8_t *addr, char *out, size_t outlen)
+    const uint8_t *address, char *out, size_t outlen)
 {
 	char		 stem[BTMGR_ALIAS_BUFSZ];
 	unsigned int	 n;
 
-	if (btmgr_alias_from_name(name, addr, stem, sizeof(stem)) != 0)
+	if (btmgr_alias_from_name(name, address, stem, sizeof(stem)) != 0)
 		return (-1);
 
 	if (outlen < BTMGR_ALIAS_BUFSZ) {
@@ -311,7 +311,7 @@ hosts_alloc_alias(const struct hosts_db *db, const char *name,
 		return (-1);
 	}
 
-	if (!alias_taken(db, stem, addr)) {
+	if (!alias_taken(db, stem, address)) {
 		memcpy(out, stem, strlen(stem) + 1);
 		return (0);
 	}
@@ -321,7 +321,7 @@ hosts_alloc_alias(const struct hosts_db *db, const char *name,
 
 		if (btmgr_alias_with_suffix(stem, n, cand, sizeof(cand)) != 0)
 			return (-1);
-		if (!alias_taken(db, cand, addr)) {
+		if (!alias_taken(db, cand, address)) {
 			memcpy(out, cand, strlen(cand) + 1);
 			return (0);
 		}
@@ -333,7 +333,7 @@ hosts_alloc_alias(const struct hosts_db *db, const char *name,
 }
 
 enum hosts_result
-hosts_set(struct hosts_db *db, const uint8_t *addr, const char *alias,
+hosts_set(struct hosts_db *db, const uint8_t *address, const char *alias,
     int force)
 {
 	struct line	*l, *rec;
@@ -345,7 +345,7 @@ hosts_set(struct hosts_db *db, const uint8_t *addr, const char *alias,
 		return (HOSTS_ERROR);
 	}
 
-	l = find_addr(db, addr);
+	l = find_address(db, address);
 	if (l != NULL) {
 		if (!l->managed && !force)
 			return (HOSTS_KEPT);
@@ -405,7 +405,7 @@ hosts_set(struct hosts_db *db, const uint8_t *addr, const char *alias,
 		return (HOSTS_ERROR);
 	}
 
-	memcpy(rec->addr, addr, 6);
+	memcpy(rec->address, address, 6);
 	rec->is_record = 1;
 	rec->managed = 1;
 	rec->authored = 1;
@@ -415,12 +415,12 @@ hosts_set(struct hosts_db *db, const uint8_t *addr, const char *alias,
 }
 
 enum hosts_result
-hosts_remove(struct hosts_db *db, const uint8_t *addr, int force)
+hosts_remove(struct hosts_db *db, const uint8_t *address, int force)
 {
 	struct line	*l;
 	size_t		 i;
 
-	l = find_addr(db, addr);
+	l = find_address(db, address);
 	if (l == NULL)
 		return (HOSTS_UNCHANGED);
 	if (!l->managed && !force)
@@ -458,7 +458,7 @@ hosts_emit(const struct hosts_db *db, size_t *lenp)
 		if (l->deleted)
 			continue;
 		if (l->authored)
-			cap += BTMGR_ADDR_STRLEN + 1 +
+			cap += BTMGR_ADDRESS_STRLEN + 1 +
 			    strlen(l->alias) + 1;
 		else
 			cap += strlen(l->raw) + 1;
@@ -476,9 +476,9 @@ hosts_emit(const struct hosts_db *db, size_t *lenp)
 			continue;
 
 		if (l->authored) {
-			char	 as[BTMGR_ADDR_BUFSZ];
+			char	 as[BTMGR_ADDRESS_BUFSZ];
 
-			btmgr_addr_format(l->addr, as, sizeof(as));
+			btmgr_address_format(l->address, as, sizeof(as));
 			p += snprintf(p, cap - (size_t)(p - buf), "%s\t%s\n",
 			    as, l->alias);
 		} else {

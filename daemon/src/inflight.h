@@ -58,7 +58,7 @@ struct inflight {
 	enum inflight_kind	 kind;
 	int			 id;		/* the client's request id */
 	struct client		*client;	/* who asked. May die first */
-	bdaddr_t		 addr;		/* correlation key */
+	bdaddr_t		 address;	/* correlation key */
 	uint16_t		 handle;	/* for disconnect */
 	time_t			 deadline;
 };
@@ -72,7 +72,7 @@ struct inflight_table {
  * caller should report as "busy" per SPEC.md B6.
  */
 int	inflight_add(struct inflight_table *t, enum inflight_kind kind,
-	    int id, struct client *c, const bdaddr_t *addr, uint16_t handle,
+	    int id, struct client *c, const bdaddr_t *address, uint16_t handle,
 	    time_t now);
 
 /*
@@ -81,7 +81,7 @@ int	inflight_add(struct inflight_table *t, enum inflight_kind kind,
  * The pointer is valid until the next call.
  */
 struct inflight *inflight_take(struct inflight_table *t,
-	    enum inflight_kind kind, const bdaddr_t *addr);
+	    enum inflight_kind kind, const bdaddr_t *address);
 
 /* Same, by connection handle, for disconnect completions. */
 struct inflight *inflight_take_handle(struct inflight_table *t,

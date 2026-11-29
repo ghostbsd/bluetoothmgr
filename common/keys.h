@@ -73,7 +73,7 @@ int		 keys_has(const struct keys_db *db, const uint8_t *addr);
  * hcsecd_has_block() and delete the ones with no block.
  */
 size_t		 keys_addrs(const struct keys_db *db,
-		     uint8_t (*out)[BTMGR_ADDR_LEN], size_t max);
+		     uint8_t (*out)[BTMGR_ADDRESS_LEN], size_t max);
 
 /*
  * A3.2. Delete the record for addr. The caller MUST have stopped hcsecd, or
