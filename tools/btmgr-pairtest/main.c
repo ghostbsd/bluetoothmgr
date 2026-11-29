@@ -241,7 +241,7 @@ test_order(const char *scratch)
 	free(text);
 
 	text = slurp(paths.hosts);
-	ok(strstr(text, "Soundbar_X9") != NULL,
+	ok(strstr(text, "\tSoundbar_X9\n") != NULL,
 	    "and the alias is in hosts, sanitised");
 	ok(strstr(text, "headphones") != NULL,
 	    "while the record that was already there survives");
@@ -257,7 +257,7 @@ test_order(const char *scratch)
 	text = slurp(paths.store);
 	ok(strstr(text, "aa:bb:cc:11:22:02") != NULL, "the device is recorded");
 	ok(strstr(text, "\"speaker\"") != NULL, "with its type");
-	ok(strstr(text, "Soundbar_X9") != NULL,
+	ok(strstr(text, "\"Soundbar_X9\"") != NULL,
 	    "and the same alias as hosts, so the two files agree");
 	ok(strstr(text, "0000") == NULL,
 	    "and A4.1 holds: the PIN is not in devices.json");
@@ -288,7 +288,7 @@ test_bare_root(const char *scratch)
 	eq(report.trace, "alias,hosts,secd,reload", "having done every step");
 
 	text = slurp(paths.hosts);
-	ok(strstr(text, "Soundbar_X9") != NULL, "hosts was written");
+	ok(strstr(text, "\tSoundbar_X9\n") != NULL, "hosts was written");
 	free(text);
 
 	text = slurp(paths.hcsecd);
