@@ -39,9 +39,9 @@ enum listen_event {
 
 /*
  * Note what is missing: Link_Key_Notification carries the 16 byte link key
- * itself, and this struct deliberately does not. A3.3 forbids logging or
- * transmitting key material, and the daemon has no use for the value. Only
- * the fact that a key was learned, and for which device, reaches the caller.
+ * itself, and this struct deliberately does not. The daemon has no use for
+ * the value. Only the fact that a key was learned, and for which device,
+ * reaches the caller.
  */
 struct listen_report {
 	enum listen_event	kind;

@@ -34,7 +34,6 @@
 #define	STATE_HEAD \
 	"{\"event\":\"state\",\"adapter_present\":true," \
 	"\"powered\":true,\"discoverable\":false,\"scanning\":false," \
-	"\"config_readable\":true," \
 	"\"adapter\":{\"address\":\"1:2:3:4:5:6\",\"name\":\"a\"," \
 	"\"node\":\"ubt0hci\"},"
 
@@ -657,7 +656,6 @@ test_decode(void)
 	st.powered = 1;
 	st.discoverable = 0;
 	st.scanning = 1;
-	st.config_readable = 1;
 	st.nconns = 0;
 
 	ok(decode_owned(proto_state_event(&st), &msg) == 0,
@@ -793,7 +791,7 @@ test_decode(void)
 	/* The adapter object is required while adapter_present. */
 	rejects_msg("{\"event\":\"state\",\"adapter_present\":true,"
 	    "\"powered\":true,\"discoverable\":false,\"scanning\":false,"
-	    "\"config_readable\":true,\"connections\":[],\"devices\":[]}",
+	    "\"connections\":[],\"devices\":[]}",
 	    "a present adapter with no adapter object is refused");
 	rejects_msg(STATE_HEAD "\"connections\":[],\"devices\":[],"
 	    "\"adapter\":{\"address\":\"nonsense\",\"name\":\"a\","
@@ -855,15 +853,14 @@ test_decode(void)
 	 * adapter that is absent, which is what the applet hides itself for.
 	 */
 	ok(decode("{\"event\":\"state\",\"powered\":true,\"discoverable\":false,"
-	    "\"scanning\":false,\"config_readable\":true,\"connections\":[]}",
+	    "\"scanning\":false,\"connections\":[]}",
 	    &msg) == -1, "a state event missing adapter_present is refused");
 	ok(decode("{\"event\":\"state\",\"adapter_present\":true,"
-	    "\"powered\":true,\"discoverable\":false,\"scanning\":false,"
-	    "\"config_readable\":true}", &msg) == -1,
-	    "a state event with no connections array is refused");
+	    "\"powered\":true,\"discoverable\":false,\"scanning\":false}",
+	    &msg) == -1, "a state event with no connections array is refused");
 	ok(decode("{\"event\":\"state\",\"adapter_present\":\"yes\","
 	    "\"powered\":true,\"discoverable\":false,\"scanning\":false,"
-	    "\"config_readable\":true,\"connections\":[]}", &msg) == -1,
+	    "\"connections\":[]}", &msg) == -1,
 	    "a state event with a non-boolean flag is refused");
 
 	/* An id that narrows to a pending one must not complete it. */

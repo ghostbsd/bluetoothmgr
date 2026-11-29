@@ -273,7 +273,7 @@ pairing_complete(const struct btmgr_paths *paths, const struct pair_ops *ops,
 	trace_step(report, "key");
 
 	/*
-	 * Step 6. A8.3: hcsecd flushes keys to disk only on SIGHUP and on clean
+	 * A6 step 6. hcsecd writes keys to disk only on SIGHUP and on clean
 	 * shutdown, so without this reload a panic loses the key we just
 	 * learned. This is the one reload that is correct AFTER step 5.
 	 */

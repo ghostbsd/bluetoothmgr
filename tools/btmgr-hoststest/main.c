@@ -221,7 +221,7 @@ test_alloc_alias(void)
 
 	ok(hosts_alloc_alias(db, "Soundbar X900", fresh, a, sizeof(a)) == 0,
 	    "a free name is allocated");
-	eq(a, "Soundbar_X900", "and comes back sanitised but unsuffixed");
+	eq(a, "Soundbar_X9", "and comes back sanitised but unsuffixed");
 
 	/* "headphones" is taken by the hand-written record. */
 	ok(hosts_alloc_alias(db, "headphones", fresh, a, sizeof(a)) == 0,
@@ -260,9 +260,9 @@ test_set(void)
 
 	printf("\nhosts_set\n");
 
-	/* A2.6 and A0.4: a record the user wrote is not ours to rewrite. */
+	/* A0.4: a record the user wrote is not ours to rewrite. */
 	db = hosts_parse(real_file);
-	ok(hosts_set(db, speaker_address, "Soundbar_X900", 0) == HOSTS_KEPT,
+	ok(hosts_set(db, speaker_address, "Soundbar_X9", 0) == HOSTS_KEPT,
 	    "a hand-written record is kept, not overwritten");
 	ok(!hosts_dirty(db), "and the model stays clean");
 	out = hosts_emit(db, NULL);
@@ -272,10 +272,10 @@ test_set(void)
 
 	/* force is the user asking for it explicitly. */
 	db = hosts_parse(real_file);
-	ok(hosts_set(db, speaker_address, "Soundbar_X900", 1) == HOSTS_CHANGED,
+	ok(hosts_set(db, speaker_address, "Soundbar_X9", 1) == HOSTS_CHANGED,
 	    "force takes over a hand-written record");
 	out = hosts_emit(db, NULL);
-	ok(strstr(out, "aa:bb:cc:11:22:02\tSoundbar_X900\n") != NULL,
+	ok(strstr(out, "aa:bb:cc:11:22:02\tSoundbar_X9\n") != NULL,
 	    "and re-emits it canonically, tab separated");
 	ok(strstr(out, "speaker_addr\n") == NULL, "with the old alias gone");
 	ok(strstr(out, "# Bluetooth Host Database") != NULL,

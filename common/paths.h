@@ -16,21 +16,18 @@
 #define	BTMGR_ETCDIR		"/etc/bluetooth"
 #define	BTMGR_HOSTS		BTMGR_ETCDIR "/hosts"
 #define	BTMGR_HCSECD_CONF	BTMGR_ETCDIR "/hcsecd.conf"
-#define	BTMGR_HCSECD_KEYS	"/var/db/hcsecd.keys"
 #define	BTMGR_STOREDIR		"/var/db/bluetoothmgr"
 #define	BTMGR_STORE		BTMGR_STOREDIR "/devices.json"
 
 /* A4: directory 0700, file 0600. A2: hosts is world readable. A1: 0600. */
 #define	BTMGR_MODE_HOSTS	0644
 #define	BTMGR_MODE_HCSECD	0600
-#define	BTMGR_MODE_KEYS		0600
 #define	BTMGR_MODE_STORE	0600
 #define	BTMGR_MODE_STOREDIR	0700
 
 struct btmgr_paths {
 	char			hosts[PATH_MAX];
 	char			hcsecd[PATH_MAX];
-	char			keys[PATH_MAX];
 	char			store[PATH_MAX];
 	char			storedir[PATH_MAX];
 	struct safefile_ctx	sf;

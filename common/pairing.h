@@ -111,7 +111,7 @@ enum pair_result pairing_begin(const struct btmgr_paths *paths,
 
 /*
  * Steps 6 and 7, on Link_Key_Notification. Reloads again so hcsecd's
- * dump_keys_file() flushes the new key to disk (A8.3), then records the device
+ * dump_keys_file() writes the new key to disk (A6 step 6), then records the device
  * in devices.json. type is the B5.3 vocabulary as a string, or NULL.
  *
  * PAIR_DONE once parked: a later failure only sets report->detail.

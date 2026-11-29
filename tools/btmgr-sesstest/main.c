@@ -102,7 +102,7 @@ test_record(void)
 {
 	struct utmpx	 ut;
 
-	printf("\nA9.1, A9.2 recognising a GUI record\n");
+	printf("\nA9.2 recognising a GUI record\n");
 
 	/* lightdm's shape: the display is in ut_line. */
 	gui_record(&ut, ":0", "");

@@ -41,7 +41,6 @@ GObject types, and its event loop is raw `kqueue`.
 | `common/linebuf.c` | Buffered line I/O over one non-blocking fd |
 | `common/safefile.c` | The A0 write discipline: in-place edit, one `.bak` |
 | `common/hcsecd.c` | `hcsecd.conf` parse and whole-file regenerate (A1) |
-| `common/keys.c` | `/var/db/hcsecd.keys` read and record delete (A3) |
 | `common/hosts.c` | `/etc/bluetooth/hosts` read and write, alias generation (A2) |
 | `common/store.c` | `/var/db/bluetoothmgr/devices.json`, our own metadata (A4) |
 | `common/sanitise.c` | Device-supplied strings made safe (A7, B1.4) |

@@ -32,14 +32,6 @@ struct state {
 	int			discoverable;	/* inquiry scan enabled */
 	int			scanning;
 
-	/*
-	 * M2 runs unprivileged, so /etc/bluetooth/hcsecd.conf (mode 0600) is
-	 * unreadable and we cannot report paired or has_key honestly. The
-	 * flag lets clients tell "not paired" from "we could not look".
-	 * M3 sets this once the daemon owns the config.
-	 */
-	int			config_readable;
-
 	struct btmgr_adapter	adapter;	/* valid if adapter_present */
 
 	struct btmgr_conn	conns[BTMGR_MAX_CONNS];

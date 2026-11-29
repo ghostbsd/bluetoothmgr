@@ -6,8 +6,8 @@
  * See hcsecd.h for the five grammar facts this has to respect.
  *
  * The model is a list of chunks in file order: opaque text, or a device block.
- * A chunk we did not author is re-emitted byte for byte, which is A0.4 and
- * A1.3.1 at once, and is what lets A0.5 report "unchanged".
+ * A chunk we did not author is re-emitted byte for byte, which is A0.4, and is
+ * what lets A0.5 report "unchanged".
  */
 
 #include <stdint.h>
@@ -567,16 +567,6 @@ hcsecd_is_managed(const struct hcsecd_db *db, const uint8_t *address)
 	struct chunk	*c = find_block(db, address);
 
 	return (c != NULL && c->managed);
-}
-
-/* A3.3. Presence only; the value never leaves this file. */
-int
-hcsecd_has_key(const struct hcsecd_db *db, const uint8_t *address)
-{
-	struct chunk	*c = find_block(db, address);
-
-	return (c != NULL && c->key_tok != NULL &&
-	    strcmp(c->key_tok, "nokey") != 0);
 }
 
 const char *

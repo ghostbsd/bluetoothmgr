@@ -125,7 +125,7 @@ test_roundtrip(void)
 {
 	char	*out;
 
-	printf("\nA0.3, A0.4, A1.3.1 round trip\n");
+	printf("\nA0.3, A0.4 round trip\n");
 
 	out = roundtrip(tmpl);
 	eq(out, tmpl, "the base system template survives byte for byte");
@@ -143,7 +143,7 @@ test_roundtrip(void)
 	eq(out, "# just a comment, no blocks\n", "a file of only comments survives");
 	free(out);
 
-	/* A1.3.1: original whitespace and trailing comments, exactly. */
+	/* A0.4: original whitespace and trailing comments, exactly. */
 	out = roundtrip("device{bdaddr 00:11:22:33:44:55;pin nopin;}\n");
 	eq(out, "device{bdaddr 00:11:22:33:44:55;pin nopin;}\n",
 	    "a block crammed onto one line is not reformatted");
@@ -177,10 +177,6 @@ test_parse(void)
 	ok(!hcsecd_has_block(db, speaker_address), "an absent address is not found");
 	eq(hcsecd_name_for(db, default_address), "Default entry",
 	    "the default entry's name is read");
-
-	/* A3.3: presence is reportable, the value is not, and has no accessor. */
-	ok(!hcsecd_has_key(db, dummy1), "nokey reads as no key");
-	ok(hcsecd_has_key(db, dummy2), "a hex key reads as having a key");
 
 	ok(!hcsecd_is_managed(db, dummy1), "a template block is not ours");
 	ok(!hcsecd_dirty(db), "parsing alone does not dirty the model");
@@ -244,7 +240,7 @@ test_set(void)
 	ok(!hcsecd_dirty(db), "so the model stays clean");
 	hcsecd_free(db);
 
-	/* A1.2.3 and A0.4: the Dummy examples are base system boilerplate. */
+	/* A0.4: the Dummy examples are base system boilerplate. */
 	db = hcsecd_parse(tmpl);
 	ok(hcsecd_set(db, dummy1,
 	    &(struct hcsecd_entry){ .name = "Renamed", .pin = NULL }, 0) == HCSECD_KEPT,
@@ -366,7 +362,6 @@ test_key_preserved(void)
 
 	db = hcsecd_parse(mine);
 	ok(hcsecd_is_managed(db, speaker_address), "the block is ours");
-	ok(hcsecd_has_key(db, speaker_address), "and it has a key");
 	ok(hcsecd_set(db, speaker_address,
 	    &(struct hcsecd_entry){ .name = "New", .pin = NULL }, 0) == HCSECD_CHANGED,
 	    "renaming it succeeds");

@@ -18,7 +18,7 @@
  *   2. Name and alias matching is strcasecmp(), so A2.4 uniqueness is
  *      case-insensitive. "Speaker" and "speaker" collide.
  *   3. The line buffer is BUFSIZ, so a record must stay well inside it. Ours
- *      are at most 17 + 1 + 16 characters.
+ *      are at most 17 + 1 + 11 characters.
  *
  * Records we author carry a marker comment on the preceding line, the same
  * device A1.3.3 offers for hcsecd.conf. Its absence or a user having moved it

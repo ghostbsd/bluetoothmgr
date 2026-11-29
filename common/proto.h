@@ -117,7 +117,6 @@ struct proto_adapter_state {
 	int	powered;
 	int	discoverable;
 	int	scanning;
-	int	config_readable;
 
 	/* The adapter object, present only while adapter_present. */
 	bdaddr_t	address;
