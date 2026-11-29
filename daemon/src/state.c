@@ -150,7 +150,7 @@ copy_text(char *to, size_t to_size, const char *from)
 void
 state_add_devices(struct state *out, const struct store *store)
 {
-	uint8_t			 addrs[BTMGR_MAX_DEVICES][BTMGR_ADDR_LEN];
+	uint8_t			 addresses[BTMGR_MAX_DEVICES][BTMGR_ADDRESS_LEN];
 	struct state_device	*device;
 	size_t			 count, i;
 
@@ -159,20 +159,20 @@ state_add_devices(struct state *out, const struct store *store)
 		return;
 
 	/* The total, which can exceed what fits. */
-	count = store_addrs(store, addrs, BTMGR_MAX_DEVICES);
+	count = store_addresses(store, addresses, BTMGR_MAX_DEVICES);
 	if (count > BTMGR_MAX_DEVICES)
 		count = BTMGR_MAX_DEVICES;
 
 	for (i = 0; i < count; i++) {
 		device = &out->devices[i];
 		memset(device, 0, sizeof(*device));
-		memcpy(device->addr, addrs[i], BTMGR_ADDR_LEN);
+		memcpy(device->address, addresses[i], BTMGR_ADDRESS_LEN);
 		copy_text(device->name, sizeof(device->name),
-		    store_name(store, addrs[i]));
+		    store_name(store, addresses[i]));
 		copy_text(device->alias, sizeof(device->alias),
-		    store_alias(store, addrs[i]));
+		    store_alias(store, addresses[i]));
 		copy_text(device->type, sizeof(device->type),
-		    store_type(store, addrs[i]));
+		    store_type(store, addresses[i]));
 	}
 
 	out->ndevices = (int)count;
@@ -219,8 +219,8 @@ state_equal(const struct state *a, const struct state *b)
 	}
 
 	for (i = 0; i < a->ndevices; i++) {
-		if (memcmp(a->devices[i].addr, b->devices[i].addr,
-		    BTMGR_ADDR_LEN) != 0 ||
+		if (memcmp(a->devices[i].address, b->devices[i].address,
+		    BTMGR_ADDRESS_LEN) != 0 ||
 		    strcmp(a->devices[i].name, b->devices[i].name) != 0 ||
 		    strcmp(a->devices[i].alias, b->devices[i].alias) != 0 ||
 		    strcmp(a->devices[i].type, b->devices[i].type) != 0)

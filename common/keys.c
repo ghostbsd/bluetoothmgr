@@ -28,7 +28,7 @@ struct line {
 	char		*raw;		/* original bytes, no newline */
 	int		 is_record;
 	int		 deleted;
-	uint8_t		 addr[BTMGR_ADDR_LEN];
+	uint8_t		 addr[BTMGR_ADDRESS_LEN];
 };
 
 struct keys_db {
@@ -78,7 +78,7 @@ split_record(const char *raw, struct line *out)
 	if (sp == NULL)
 		return (-1);
 
-	if (btmgr_addr_parse(raw, (size_t)(sp - raw), out->addr) != 0)
+	if (btmgr_address_parse(raw, (size_t)(sp - raw), out->addr) != 0)
 		return (-1);
 
 	out->is_record = 1;
@@ -164,7 +164,7 @@ keys_has(const struct keys_db *db, const uint8_t *addr)
 		struct line	*l = &db->lines[i];
 
 		if (l->is_record && !l->deleted &&
-		    memcmp(l->addr, addr, BTMGR_ADDR_LEN) == 0)
+		    memcmp(l->addr, addr, BTMGR_ADDRESS_LEN) == 0)
 			return (1);
 	}
 
@@ -172,7 +172,7 @@ keys_has(const struct keys_db *db, const uint8_t *addr)
 }
 
 size_t
-keys_addrs(const struct keys_db *db, uint8_t (*out)[BTMGR_ADDR_LEN], size_t max)
+keys_addrs(const struct keys_db *db, uint8_t (*out)[BTMGR_ADDRESS_LEN], size_t max)
 {
 	size_t	 i, n = 0;
 
@@ -182,7 +182,7 @@ keys_addrs(const struct keys_db *db, uint8_t (*out)[BTMGR_ADDR_LEN], size_t max)
 		if (!l->is_record || l->deleted)
 			continue;
 		if (out != NULL && n < max)
-			memcpy(out[n], l->addr, BTMGR_ADDR_LEN);
+			memcpy(out[n], l->addr, BTMGR_ADDRESS_LEN);
 		n++;
 	}
 
@@ -200,7 +200,7 @@ keys_remove(struct keys_db *db, const uint8_t *addr)
 
 		if (!l->is_record || l->deleted)
 			continue;
-		if (memcmp(l->addr, addr, BTMGR_ADDR_LEN) != 0)
+		if (memcmp(l->addr, addr, BTMGR_ADDRESS_LEN) != 0)
 			continue;
 
 		/*

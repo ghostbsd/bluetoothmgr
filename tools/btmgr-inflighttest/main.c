@@ -19,7 +19,7 @@ static int	 checks;
 static int	 failures;
 
 static void	 ok(int cond, const char *fmt, ...) __printflike(2, 3);
-static bdaddr_t	 addr_of(uint8_t last);
+static bdaddr_t	 address_of(uint8_t last);
 static void	 count_expired(const struct inflight *e, void *arg);
 static void	 test_add_and_take(void);
 static void	 test_take_by_handle(void);
@@ -45,7 +45,7 @@ ok(int cond, const char *fmt, ...)
 }
 
 static bdaddr_t
-addr_of(uint8_t last)
+address_of(uint8_t last)
 {
 	bdaddr_t	 a;
 
@@ -69,7 +69,7 @@ test_add_and_take(void)
 {
 	struct inflight_table	 t;
 	struct inflight		*got;
-	bdaddr_t		 a = addr_of(1), b = addr_of(2);
+	bdaddr_t		 a = address_of(1), b = address_of(2);
 
 	printf("\nadd and take\n");
 
@@ -98,7 +98,7 @@ test_take_by_handle(void)
 {
 	struct inflight_table	 t;
 	struct inflight		*got;
-	bdaddr_t		 a = addr_of(3);
+	bdaddr_t		 a = address_of(3);
 
 	printf("\ntake by handle\n");
 
@@ -124,14 +124,14 @@ test_table_full(void)
 	memset(&t, 0, sizeof(t));
 
 	for (i = 0; i < INFLIGHT_MAX; i++) {
-		a = addr_of((uint8_t)(0x40 + i));
+		a = address_of((uint8_t)(0x40 + i));
 		if (inflight_add(&t, INFLIGHT_CONNECT, i, NULL, &a, 0,
 		    BASE) == 0)
 			added++;
 	}
 	ok(added == INFLIGHT_MAX, "%d entries fit", INFLIGHT_MAX);
 
-	a = addr_of(0xfe);
+	a = address_of(0xfe);
 	ok(inflight_add(&t, INFLIGHT_CONNECT, 99, NULL, &a, 0, BASE) == -1,
 	    "one more is refused, which the daemon reports as busy");
 }
@@ -142,7 +142,7 @@ test_drop_client(void)
 	struct inflight_table	 t;
 	/* Only ever compared, never dereferenced. */
 	struct client		*mine = (struct client *)(void *)&t;
-	bdaddr_t		 a = addr_of(5), b = addr_of(6);
+	bdaddr_t		 a = address_of(5), b = address_of(6);
 
 	printf("\ndropping a client\n");
 
@@ -162,7 +162,7 @@ static void
 test_expire(void)
 {
 	struct inflight_table	 t;
-	bdaddr_t		 a = addr_of(7);
+	bdaddr_t		 a = address_of(7);
 	int			 n = 0;
 
 	printf("\nexpiry\n");
@@ -186,7 +186,7 @@ static void
 test_next_deadline(void)
 {
 	struct inflight_table	 t;
-	bdaddr_t		 a = addr_of(9), b = addr_of(10);
+	bdaddr_t		 a = address_of(9), b = address_of(10);
 
 	printf("\nthe nearest deadline\n");
 

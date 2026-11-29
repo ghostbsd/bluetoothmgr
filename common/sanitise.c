@@ -188,7 +188,7 @@ btmgr_sanitise_quoted(const char *in, char *out, size_t outlen)
  * is no reason to transliterate 232 bytes of a 248 byte name to discard them.
  */
 int
-btmgr_alias_from_name(const char *name, const uint8_t *addr,
+btmgr_alias_from_name(const char *name, const uint8_t *address,
     char *out, size_t outlen)
 {
 	char	 tmp[BTMGR_ALIAS_BUFSZ];
@@ -243,13 +243,13 @@ btmgr_alias_from_name(const char *name, const uint8_t *addr,
 	 * bt_ntoa() prints b[5] first, so the printed tail is b[2], b[1], b[0].
 	 */
 	if (len == 0 || !seen_alnum) {
-		if (addr == NULL) {
+		if (address == NULL) {
 			errno = EINVAL;
 			return (-1);
 		}
 		(void)snprintf(tmp, sizeof(tmp), "bt-%02x%02x%02x",
-		    (unsigned int)addr[2], (unsigned int)addr[1],
-		    (unsigned int)addr[0]);
+		    (unsigned int)address[2], (unsigned int)address[1],
+		    (unsigned int)address[0]);
 	}
 
 	strlcpy(out, tmp, outlen);
@@ -308,7 +308,7 @@ btmgr_alias_with_suffix(const char *stem, unsigned int n,
 
 /* A2.5. Mirrors bt_aton() rather than calling it, to keep bluetooth.h out. */
 int
-btmgr_alias_is_addrlike(const char *s)
+btmgr_alias_is_address_like(const char *s)
 {
 	int	 field, digits;
 
@@ -354,5 +354,5 @@ btmgr_alias_is_valid(const char *s)
 	if (i > BTMGR_ALIAS_MAX || !seen_alnum)
 		return (0);
 
-	return (!btmgr_alias_is_addrlike(s));
+	return (!btmgr_alias_is_address_like(s));
 }

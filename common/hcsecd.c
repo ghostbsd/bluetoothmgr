@@ -41,8 +41,8 @@ struct chunk {
 	int		 parsed;	/* we understood every option */
 	int		 managed;	/* our marker was immediately before */
 	int		 authored;	/* emit canonically, not from raw */
-	int		 has_addr;
-	uint8_t		 addr[6];
+	int		 has_address;
+	uint8_t		 address[6];
 	char		*name;		/* between the quotes, or NULL */
 	char		*key_tok;	/* "nokey" or "0x..."; never exposed */
 	char		*pin_tok;	/* "nopin" or between the quotes */
@@ -71,19 +71,19 @@ struct tok {
 	char		 ch;		/* TOK_PUNCT */
 };
 
-static const uint8_t	 default_addr[6] = HCSECD_DEFAULT_ADDR;
+static const uint8_t	 default_address[6] = HCSECD_DEFAULT_ADDRESS;
 
 static int	 is_space(char c);
 static int	 is_word_byte(char c);
 static void	 next_tok(const char *s, size_t *pos, struct tok *t);
 static struct chunk *push_chunk(struct hcsecd_db *db, enum chunk_kind kind);
 static struct chunk *find_block(const struct hcsecd_db *db,
-		     const uint8_t *addr);
+		     const uint8_t *address);
 static int	 parse_block_body(const char *text, size_t body,
 		     size_t end, struct chunk *bl);
 static int	 split_marker(struct hcsecd_db *db);
 static void	 free_chunk(struct chunk *c);
-static char	*quoted_or_fallback(const char *in, const uint8_t *addr);
+static char	*quoted_or_fallback(const char *in, const uint8_t *address);
 
 static int
 is_space(char c)
@@ -237,10 +237,10 @@ parse_block_body(const char *text, size_t body, size_t end, struct chunk *bl)
 
 		if (kw.len == 6 && memcmp(text + kw.start, "bdaddr", 6) == 0) {
 			if (val.kind != TOK_WORD ||
-			    btmgr_addr_parse_strict(text + val.start,
-			    val.len, bl->addr) != 0)
+			    btmgr_address_parse_strict(text + val.start,
+			    val.len, bl->address) != 0)
 				return (-1);
-			bl->has_addr = 1;
+			bl->has_address = 1;
 		} else if (kw.len == 4 &&
 		    memcmp(text + kw.start, "name", 4) == 0) {
 			if (val.kind != TOK_STRING)
@@ -279,7 +279,7 @@ parse_block_body(const char *text, size_t body, size_t end, struct chunk *bl)
 	}
 
 	/* options requires at least one, and a block with no bdaddr is no use. */
-	if (nopt == 0 || !bl->has_addr)
+	if (nopt == 0 || !bl->has_address)
 		return (-1);
 
 	return (0);
@@ -539,7 +539,7 @@ hcsecd_count(const struct hcsecd_db *db)
 }
 
 static struct chunk *
-find_block(const struct hcsecd_db *db, const uint8_t *addr)
+find_block(const struct hcsecd_db *db, const uint8_t *address)
 {
 	size_t	 i;
 
@@ -547,7 +547,7 @@ find_block(const struct hcsecd_db *db, const uint8_t *addr)
 		struct chunk	*c = &db->c[i];
 
 		if (c->kind == CHUNK_BLOCK && !c->deleted && c->parsed &&
-		    memcmp(c->addr, addr, 6) == 0)
+		    memcmp(c->address, address, 6) == 0)
 			return (c);
 	}
 
@@ -555,34 +555,34 @@ find_block(const struct hcsecd_db *db, const uint8_t *addr)
 }
 
 int
-hcsecd_has_block(const struct hcsecd_db *db, const uint8_t *addr)
+hcsecd_has_block(const struct hcsecd_db *db, const uint8_t *address)
 {
 
-	return (find_block(db, addr) != NULL);
+	return (find_block(db, address) != NULL);
 }
 
 int
-hcsecd_is_managed(const struct hcsecd_db *db, const uint8_t *addr)
+hcsecd_is_managed(const struct hcsecd_db *db, const uint8_t *address)
 {
-	struct chunk	*c = find_block(db, addr);
+	struct chunk	*c = find_block(db, address);
 
 	return (c != NULL && c->managed);
 }
 
 /* A3.3. Presence only; the value never leaves this file. */
 int
-hcsecd_has_key(const struct hcsecd_db *db, const uint8_t *addr)
+hcsecd_has_key(const struct hcsecd_db *db, const uint8_t *address)
 {
-	struct chunk	*c = find_block(db, addr);
+	struct chunk	*c = find_block(db, address);
 
 	return (c != NULL && c->key_tok != NULL &&
 	    strcmp(c->key_tok, "nokey") != 0);
 }
 
 const char *
-hcsecd_name_for(const struct hcsecd_db *db, const uint8_t *addr)
+hcsecd_name_for(const struct hcsecd_db *db, const uint8_t *address)
 {
-	struct chunk	*c = find_block(db, addr);
+	struct chunk	*c = find_block(db, address);
 
 	return (c == NULL ? NULL : c->name);
 }
@@ -593,7 +593,7 @@ hcsecd_name_for(const struct hcsecd_db *db, const uint8_t *addr)
  * derived from the address rather than emitting a file hcsecd will reject.
  */
 static char *
-quoted_or_fallback(const char *in, const uint8_t *addr)
+quoted_or_fallback(const char *in, const uint8_t *address)
 {
 	char	*out;
 	size_t	 len;
@@ -613,14 +613,14 @@ quoted_or_fallback(const char *in, const uint8_t *addr)
 
 	if (out[0] == '\0')
 		(void)snprintf(out, 24, "bt-%02x%02x%02x",
-		    (unsigned int)addr[2], (unsigned int)addr[1],
-		    (unsigned int)addr[0]);
+		    (unsigned int)address[2], (unsigned int)address[1],
+		    (unsigned int)address[0]);
 
 	return (out);
 }
 
 enum hcsecd_result
-hcsecd_set(struct hcsecd_db *db, const uint8_t *addr,
+hcsecd_set(struct hcsecd_db *db, const uint8_t *address,
     const struct hcsecd_entry *e, int force)
 {
 	const char	*name = e->name;
@@ -630,10 +630,10 @@ hcsecd_set(struct hcsecd_db *db, const uint8_t *addr,
 	size_t		 at;
 	int		 needs_nl;
 
-	if (memcmp(addr, default_addr, 6) == 0)
+	if (memcmp(address, default_address, 6) == 0)
 		return (HCSECD_REFUSED);
 
-	newname = quoted_or_fallback(name, addr);
+	newname = quoted_or_fallback(name, address);
 	if (newname == NULL)
 		return (HCSECD_ERROR);
 
@@ -653,7 +653,7 @@ hcsecd_set(struct hcsecd_db *db, const uint8_t *addr,
 		}
 	}
 
-	bl = find_block(db, addr);
+	bl = find_block(db, address);
 	if (bl != NULL) {
 		int	 same;
 
@@ -739,8 +739,8 @@ hcsecd_set(struct hcsecd_db *db, const uint8_t *addr,
 	}
 
 	bl = &db->c[at + 1];
-	memcpy(bl->addr, addr, 6);
-	bl->has_addr = 1;
+	memcpy(bl->address, address, 6);
+	bl->has_address = 1;
 	bl->parsed = 1;
 	bl->managed = 1;
 	bl->authored = 1;
@@ -758,15 +758,15 @@ hcsecd_set(struct hcsecd_db *db, const uint8_t *addr,
 }
 
 enum hcsecd_result
-hcsecd_remove(struct hcsecd_db *db, const uint8_t *addr, int force)
+hcsecd_remove(struct hcsecd_db *db, const uint8_t *address, int force)
 {
 	struct chunk	*bl;
 	size_t		 i;
 
-	if (memcmp(addr, default_addr, 6) == 0)
+	if (memcmp(address, default_address, 6) == 0)
 		return (HCSECD_REFUSED);
 
-	bl = find_block(db, addr);
+	bl = find_block(db, address);
 	if (bl == NULL)
 		return (HCSECD_UNCHANGED);
 	if (!bl->managed && !force)
@@ -805,7 +805,7 @@ hcsecd_dedupe(struct hcsecd_db *db)
 			if (b->kind != CHUNK_BLOCK || b->deleted ||
 			    !b->parsed)
 				continue;
-			if (memcmp(a->addr, b->addr, 6) != 0)
+			if (memcmp(a->address, b->address, 6) != 0)
 				continue;
 
 			b->deleted = 1;
@@ -854,9 +854,9 @@ hcsecd_emit(const struct hcsecd_db *db, size_t *lenp)
 
 		if (c->kind == CHUNK_BLOCK && c->authored) {
 			/* A1.3.2: canonical, one option per line, tab indented. */
-			char	 as[BTMGR_ADDR_BUFSZ];
+			char	 as[BTMGR_ADDRESS_BUFSZ];
 
-			btmgr_addr_format(c->addr, as, sizeof(as));
+			btmgr_address_format(c->address, as, sizeof(as));
 			p += snprintf(p, left,
 			    "device {\n"
 			    "\tbdaddr\t%s;\n"

@@ -121,7 +121,7 @@ pairing_state_free(struct pair_state *state)
 
 enum pair_result
 pairing_begin(const struct btmgr_paths *paths, const struct pair_ops *ops,
-    const uint8_t *addr, const char *name, const char *pin,
+    const uint8_t *address, const char *name, const char *pin,
     struct pair_state *state, struct pair_report *report)
 {
 	struct hosts_db		*hosts = NULL;
@@ -156,7 +156,7 @@ pairing_begin(const struct btmgr_paths *paths, const struct pair_ops *ops,
 	/* Read both files first, so rollback has something to restore to. */
 	state->hosts_before = safefile_read(paths->hosts, NULL);
 	state->hcsecd_before = safefile_read(paths->hcsecd, NULL);
-	memcpy(state->addr, addr, BTMGR_ADDR_LEN);
+	memcpy(state->address, address, BTMGR_ADDRESS_LEN);
 
 	hosts = hosts_parse(state->hosts_before);
 	secd = hcsecd_parse(state->hcsecd_before);
@@ -166,19 +166,19 @@ pairing_begin(const struct btmgr_paths *paths, const struct pair_ops *ops,
 	}
 
 	/* Step 1. A2 alias, unique against everything already in the file. */
-	if (hosts_alloc_alias(hosts, name, addr, alias, sizeof(alias)) != 0) {
+	if (hosts_alloc_alias(hosts, name, address, alias, sizeof(alias)) != 0) {
 		set_detail(report, "no alias available for this device");
 		goto out;
 	}
 	trace_step(report, "alias");
 
 	/* Step 2. The alias into /etc/bluetooth/hosts. */
-	if (hosts_set(hosts, addr, alias, 0) == HOSTS_ERROR) {
+	if (hosts_set(hosts, address, alias, 0) == HOSTS_ERROR) {
 		set_detail(report, "could not record the alias");
 		goto out;
 	}
 	/* The user's own record is kept, so take whichever alias is there. */
-	(void)strlcpy(state->alias, hosts_alias_for(hosts, addr),
+	(void)strlcpy(state->alias, hosts_alias_for(hosts, address),
 	    sizeof(state->alias));
 	hosts_text = hosts_emit(hosts, NULL);
 	if (hosts_text == NULL)
@@ -192,7 +192,7 @@ pairing_begin(const struct btmgr_paths *paths, const struct pair_ops *ops,
 	 * Step 3. The block in hcsecd.conf, with the PIN. A1.2.4: this must
 	 * exist before pairing or get_key() discards the learned key.
 	 */
-	switch (hcsecd_set(secd, addr,
+	switch (hcsecd_set(secd, address,
 	    &(struct hcsecd_entry){ .name = name, .pin = pin }, 0)) {
 	case HCSECD_REFUSED:
 		trace_step(report, "secd-refused");
@@ -287,7 +287,7 @@ pairing_complete(const struct btmgr_paths *paths, const struct pair_ops *ops,
 
 	/* Step 7. The device is paired: a failure here only loses metadata. */
 	store = store_load(paths);
-	if (store == NULL || store_set(store, state->addr, name, state->alias,
+	if (store == NULL || store_set(store, state->address, name, state->alias,
 	    type, now) == STORE_ERROR) {
 		set_detail(report, "could not record the device");
 		goto out;

@@ -35,7 +35,7 @@
 	"{\"event\":\"state\",\"adapter_present\":true," \
 	"\"powered\":true,\"discoverable\":false,\"scanning\":false," \
 	"\"config_readable\":true," \
-	"\"adapter\":{\"addr\":\"1:2:3:4:5:6\",\"name\":\"a\"," \
+	"\"adapter\":{\"address\":\"1:2:3:4:5:6\",\"name\":\"a\"," \
 	"\"node\":\"ubt0hci\"},"
 
 static int	 failures;
@@ -166,7 +166,7 @@ test_envelope(void)
 	    sizeof(code)) == 0, "a minimal command parses");
 	ok(cmd.id == 1, "the id is read");
 	eq(cmd.name, "get_state", "and the command name");
-	ok(!cmd.has_addr && !cmd.has_pin && !cmd.has_on && !cmd.has_timeout,
+	ok(!cmd.has_address && !cmd.has_pin && !cmd.has_on && !cmd.has_timeout,
 	    "with every optional field absent");
 
 	rejects("", "bad_json", "an empty line is bad_json");
@@ -187,7 +187,7 @@ test_envelope(void)
 	 * B3.1 wants the error addressed to the request that caused it, so the
 	 * id has to survive a failure further down the message.
 	 */
-	ok(parse("{\"id\":77,\"cmd\":\"connect\",\"addr\":42}", &cmd, code,
+	ok(parse("{\"id\":77,\"cmd\":\"connect\",\"address\":42}", &cmd, code,
 	    sizeof(code)) == -1 && cmd.id == 77,
 	    "a later failure still recovers the id, per B3.1");
 
@@ -197,30 +197,30 @@ test_envelope(void)
 }
 
 static void
-test_addr(void)
+test_address(void)
 {
 	struct proto_cmd	 cmd;
 	char			 code[32];
 
-	printf("\naddr\n");
+	printf("\naddress\n");
 
-	ok(parse("{\"id\":2,\"cmd\":\"connect\",\"addr\":\"aa:bb:cc:11:22:02\"}",
+	ok(parse("{\"id\":2,\"cmd\":\"connect\",\"address\":\"aa:bb:cc:11:22:02\"}",
 	    &cmd, code, sizeof(code)) == 0, "an address parses");
-	ok(cmd.has_addr, "and is marked present");
+	ok(cmd.has_address, "and is marked present");
 
 	/* bt_aton is the lenient dialect, so one digit per octet is valid. */
-	ok(parse("{\"id\":2,\"cmd\":\"connect\",\"addr\":\"1:2:3:4:5:6\"}",
-	    &cmd, code, sizeof(code)) == 0 && cmd.has_addr,
+	ok(parse("{\"id\":2,\"cmd\":\"connect\",\"address\":\"1:2:3:4:5:6\"}",
+	    &cmd, code, sizeof(code)) == 0 && cmd.has_address,
 	    "a short-form address parses, as bt_aton accepts it");
 
-	rejects("{\"id\":2,\"cmd\":\"connect\",\"addr\":42}", "bad_addr",
-	    "a non-string addr is bad_addr");
-	rejects("{\"id\":2,\"cmd\":\"connect\",\"addr\":\"nonsense\"}",
-	    "bad_addr", "an unparseable addr is bad_addr");
-	rejects("{\"id\":2,\"cmd\":\"connect\",\"addr\":\"\"}", "bad_addr",
-	    "an empty addr is bad_addr");
-	rejects("{\"id\":2,\"cmd\":\"connect\",\"addr\":null}", "bad_addr",
-	    "an explicit null addr is an error, not an omission");
+	rejects("{\"id\":2,\"cmd\":\"connect\",\"address\":42}", "bad_address",
+	    "a non-string address is bad_address");
+	rejects("{\"id\":2,\"cmd\":\"connect\",\"address\":\"nonsense\"}",
+	    "bad_address", "an unparseable address is bad_address");
+	rejects("{\"id\":2,\"cmd\":\"connect\",\"address\":\"\"}", "bad_address",
+	    "an empty address is bad_address");
+	rejects("{\"id\":2,\"cmd\":\"connect\",\"address\":null}", "bad_address",
+	    "an explicit null address is an error, not an omission");
 }
 
 static void
@@ -323,14 +323,14 @@ test_pin(void)
 
 	printf("\nB4 the pair PIN\n");
 
-	ok(parse("{\"id\":4,\"cmd\":\"pair\",\"addr\":\"1:2:3:4:5:6\","
+	ok(parse("{\"id\":4,\"cmd\":\"pair\",\"address\":\"1:2:3:4:5:6\","
 	    "\"pin\":\"0000\"}", &cmd, code, sizeof(code)) == 0,
 	    "the ordinary numeric PIN parses");
 	ok(cmd.has_pin, "and is marked present");
 	eq(cmd.pin, "0000", "and is carried byte for byte");
 
 	/* Absent is how "this device needs no PIN" is spelled. */
-	ok(parse("{\"id\":4,\"cmd\":\"pair\",\"addr\":\"1:2:3:4:5:6\"}",
+	ok(parse("{\"id\":4,\"cmd\":\"pair\",\"address\":\"1:2:3:4:5:6\"}",
 	    &cmd, code, sizeof(code)) == 0 && !cmd.has_pin,
 	    "an absent PIN parses and is distinguishable from any value");
 
@@ -433,7 +433,7 @@ round_trip(const struct proto_cmd *sent, const char *what)
 
 	same = got.id == sent->id &&
 	    strcmp(got.name, sent->name) == 0 &&
-	    got.has_addr == sent->has_addr &&
+	    got.has_address == sent->has_address &&
 	    got.has_timeout == sent->has_timeout &&
 	    got.timeout == sent->timeout &&
 	    got.has_on == sent->has_on &&
@@ -444,8 +444,8 @@ round_trip(const struct proto_cmd *sent, const char *what)
 	    got.action == sent->action &&
 	    got.has_duration == sent->has_duration &&
 	    got.duration == sent->duration &&
-	    (!sent->has_addr ||
-	    memcmp(&got.addr, &sent->addr, sizeof(got.addr)) == 0) &&
+	    (!sent->has_address ||
+	    memcmp(&got.address, &sent->address, sizeof(got.address)) == 0) &&
 	    (!sent->has_pin || strcmp(got.pin, sent->pin) == 0) &&
 	    (!sent->has_device_name ||
 	    strcmp(got.device_name, sent->device_name) == 0);
@@ -498,21 +498,21 @@ test_encode(void)
 	memset(&cmd, 0, sizeof(cmd));
 	cmd.id = 4;
 	(void)strlcpy(cmd.name, "connect", sizeof(cmd.name));
-	cmd.has_addr = 1;
-	(void)bt_aton("aa:bb:cc:11:22:02", &cmd.addr);
+	cmd.has_address = 1;
+	(void)bt_aton("aa:bb:cc:11:22:02", &cmd.address);
 	round_trip(&cmd, "connect with an address");
 
 	memset(&cmd, 0, sizeof(cmd));
 	cmd.id = 5;
 	(void)strlcpy(cmd.name, "pair", sizeof(cmd.name));
-	cmd.has_addr = 1;
-	(void)bt_aton("aa:bb:cc:11:22:02", &cmd.addr);
+	cmd.has_address = 1;
+	(void)bt_aton("aa:bb:cc:11:22:02", &cmd.address);
 	cmd.has_pin = 1;
 	(void)strlcpy(cmd.pin, "0000", sizeof(cmd.pin));
 	cmd.has_device_name = 1;
 	(void)strlcpy(cmd.device_name, "Soundbar X900",
 	    sizeof(cmd.device_name));
-	round_trip(&cmd, "pair with addr, pin and name");
+	round_trip(&cmd, "pair with address, pin and name");
 
 	/* on = false must survive, not be mistaken for absent. */
 	memset(&cmd, 0, sizeof(cmd));
@@ -702,9 +702,9 @@ test_decode(void)
 	ok(decode_owned(proto_state_event(&st), &msg) == 0,
 	    "two connections decode");
 	ok(msg.state.connection_count == 2, "both are counted");
-	ok(bdaddr_same(&msg.state.connections[0].addr, &st.conns[0].bdaddr),
+	ok(bdaddr_same(&msg.state.connections[0].address, &st.conns[0].bdaddr),
 	    "the first address survives");
-	ok(bdaddr_same(&msg.state.connections[1].addr, &st.conns[1].bdaddr),
+	ok(bdaddr_same(&msg.state.connections[1].address, &st.conns[1].bdaddr),
 	    "so does the second, in order");
 	ok(msg.state.connections[0].handle == 72, "the handle survives");
 	ok(msg.state.connections[1].handle == 65535,
@@ -724,7 +724,7 @@ test_decode(void)
 
 	ok(decode_owned(proto_state_event(&st), &msg) == 0,
 	    "a state event with an adapter decodes");
-	ok(bdaddr_same(&msg.state.addr, &st.adapter.bdaddr),
+	ok(bdaddr_same(&msg.state.address, &st.adapter.bdaddr),
 	    "the adapter address survives");
 	eq(msg.state.name, "a pc", "so does its name");
 	eq(msg.state.node, "ubt0hci", "and its netgraph node");
@@ -753,7 +753,7 @@ test_decode(void)
 		for (i = 0; i < extra && used < sizeof(line) / 2; i++)
 			used += (size_t)snprintf(line + used,
 			    sizeof(line) - used,
-			    "%s{\"addr\":\"1:2:3:4:5:%x\",\"handle\":%d,"
+			    "%s{\"address\":\"1:2:3:4:5:%x\",\"handle\":%d,"
 			    "\"link\":\"acl\",\"encrypted\":false,"
 			    "\"role\":\"master\"}", i == 0 ? "" : ",",
 			    i & 0xf, i);
@@ -770,19 +770,19 @@ test_decode(void)
 	/* A connection missing any field would be shown as something invented. */
 	rejects_msg(STATE_HEAD "\"connections\":[{}],\"devices\":[]}",
 	    "a connection with no fields is refused");
-	rejects_msg(STATE_HEAD "\"connections\":[{\"addr\":\"nonsense\","
+	rejects_msg(STATE_HEAD "\"connections\":[{\"address\":\"nonsense\","
 	    "\"handle\":1,\"link\":\"acl\",\"encrypted\":false,"
 	    "\"role\":\"master\"}],\"devices\":[]}",
 	    "an unparseable connection address is refused");
-	rejects_msg(STATE_HEAD "\"connections\":[{\"addr\":\"1:2:3:4:5:6\","
+	rejects_msg(STATE_HEAD "\"connections\":[{\"address\":\"1:2:3:4:5:6\","
 	    "\"handle\":1,\"link\":\"usb\",\"encrypted\":false,"
 	    "\"role\":\"master\"}],\"devices\":[]}",
 	    "a link type that is neither acl nor sco is refused");
-	rejects_msg(STATE_HEAD "\"connections\":[{\"addr\":\"1:2:3:4:5:6\","
+	rejects_msg(STATE_HEAD "\"connections\":[{\"address\":\"1:2:3:4:5:6\","
 	    "\"handle\":1,\"link\":\"acl\",\"encrypted\":false,"
 	    "\"role\":\"peer\"}],\"devices\":[]}",
 	    "a role that is neither master nor slave is refused");
-	rejects_msg(STATE_HEAD "\"connections\":[{\"addr\":\"1:2:3:4:5:6\","
+	rejects_msg(STATE_HEAD "\"connections\":[{\"address\":\"1:2:3:4:5:6\","
 	    "\"handle\":65536,\"link\":\"acl\",\"encrypted\":false,"
 	    "\"role\":\"master\"}],\"devices\":[]}",
 	    "a handle wider than a uint16 is refused, not narrowed");
@@ -796,7 +796,7 @@ test_decode(void)
 	    "\"config_readable\":true,\"connections\":[],\"devices\":[]}",
 	    "a present adapter with no adapter object is refused");
 	rejects_msg(STATE_HEAD "\"connections\":[],\"devices\":[],"
-	    "\"adapter\":{\"addr\":\"nonsense\",\"name\":\"a\","
+	    "\"adapter\":{\"address\":\"nonsense\",\"name\":\"a\","
 	    "\"node\":\"ubt0hci\"}}",
 	    "an unparseable adapter address is refused");
 
@@ -904,7 +904,7 @@ test_device_found(void)
 	if (line == NULL)
 		return;
 
-	eq(line, "{\"event\":\"device_found\",\"addr\":\"aa:bb:cc:11:22:03\","
+	eq(line, "{\"event\":\"device_found\",\"address\":\"aa:bb:cc:11:22:03\","
 	    "\"class\":\"28:04:3c\",\"type\":\"av\"}\n",
 	    "with the class printed high byte first");
 
@@ -912,7 +912,7 @@ test_device_found(void)
 	    "and decodes as an event");
 	eq(msg.event_name, "device_found", "named device_found");
 	ok(msg.has_found_device, "with the device decoded");
-	ok(memcmp(&msg.found_device.addr, &address, sizeof(address)) == 0,
+	ok(memcmp(&msg.found_device.address, &address, sizeof(address)) == 0,
 	    "its address survives");
 	ok(memcmp(msg.found_device.device_class, device_class,
 	    sizeof(device_class)) == 0,
@@ -920,13 +920,13 @@ test_device_found(void)
 	eq(msg.found_device.type, "av", "and its type");
 
 	rejects_msg("{\"event\":\"device_found\",\"class\":\"28:04:3c\","
-	    "\"type\":\"av\"}", "a device_found without addr is refused");
+	    "\"type\":\"av\"}", "a device_found without address is refused");
 	rejects_msg("{\"event\":\"device_found\","
-	    "\"addr\":\"aa:bb:cc:11:22:03\","
+	    "\"address\":\"aa:bb:cc:11:22:03\","
 	    "\"class\":\"28:04\",\"type\":\"av\"}",
 	    "a short class is refused");
 	rejects_msg("{\"event\":\"device_found\","
-	    "\"addr\":\"aa:bb:cc:11:22:03\","
+	    "\"address\":\"aa:bb:cc:11:22:03\","
 	    "\"class\":\"0x:04:3c\",\"type\":\"av\"}",
 	    "a class that is not hex is refused");
 }
@@ -935,7 +935,7 @@ test_device_found(void)
 static void
 test_state_devices(void)
 {
-	static const uint8_t	 soundbar[BTMGR_ADDR_LEN] =
+	static const uint8_t	 soundbar[BTMGR_ADDRESS_LEN] =
 	    { 0x03, 0x22, 0x11, 0xcc, 0xbb, 0xaa };
 	struct state		 st;
 	struct proto_msg	 msg;
@@ -947,7 +947,7 @@ test_state_devices(void)
 	    "no stored device gives an empty array");
 
 	st.ndevices = 1;
-	memcpy(st.devices[0].addr, soundbar, sizeof(soundbar));
+	memcpy(st.devices[0].address, soundbar, sizeof(soundbar));
 	(void)strlcpy(st.devices[0].name, "Soundbar X900",
 	    sizeof(st.devices[0].name));
 	(void)strlcpy(st.devices[0].alias, "soundbar",
@@ -955,20 +955,20 @@ test_state_devices(void)
 	(void)strlcpy(st.devices[0].type, "speaker",
 	    sizeof(st.devices[0].type));
 	line_has(proto_state_event(&st),
-	    "\"devices\":[{\"addr\":\"aa:bb:cc:11:22:03\","
+	    "\"devices\":[{\"address\":\"aa:bb:cc:11:22:03\","
 	    "\"name\":\"Soundbar X900\",\"alias\":\"soundbar\","
 	    "\"type\":\"speaker\"}]",
-	    "a stored device is listed with addr, name, alias and type");
+	    "a stored device is listed with address, name, alias and type");
 
 	ok(decode_owned(proto_state_event(&st), &msg) == 0 && msg.has_state &&
 	    msg.state.device_count == 1, "and decodes back as one device");
-	ok(memcmp(&msg.state.devices[0].addr, soundbar, sizeof(soundbar)) == 0,
+	ok(memcmp(&msg.state.devices[0].address, soundbar, sizeof(soundbar)) == 0,
 	    "with its address");
 	eq(msg.state.devices[0].name, "Soundbar X900", "its name");
 	eq(msg.state.devices[0].alias, "soundbar", "its alias");
 	eq(msg.state.devices[0].type, "speaker", "and its type");
 	rejects_msg(STATE_HEAD "\"connections\":[],\"devices\":["
-	    "{\"addr\":\"aa:bb:cc:11:22:03\",\"alias\":\"soundbar\","
+	    "{\"address\":\"aa:bb:cc:11:22:03\",\"alias\":\"soundbar\","
 	    "\"type\":\"speaker\"}]}", "a device without a name is refused");
 
 	ok(decode(STATE_HEAD "\"connections\":[]}", &msg) == 0 &&
@@ -977,11 +977,11 @@ test_state_devices(void)
 	rejects_msg(STATE_HEAD "\"connections\":[],\"devices\":\"none\"}",
 	    "a devices value that is not an array is refused");
 	rejects_msg(STATE_HEAD "\"connections\":[],\"devices\":["
-	    "{\"addr\":\"aa:bb:cc:11:22:03\",\"name\":\"a\\u0000b\","
+	    "{\"address\":\"aa:bb:cc:11:22:03\",\"name\":\"a\\u0000b\","
 	    "\"alias\":\"soundbar\",\"type\":\"speaker\"}]}",
 	    "a NUL inside a device name is refused");
 	rejects_msg(STATE_HEAD "\"connections\":[],\"devices\":["
-	    "{\"addr\":\"aa:bb:cc:11:22:03\\u0000x\",\"name\":\"a\","
+	    "{\"address\":\"aa:bb:cc:11:22:03\\u0000x\",\"name\":\"a\","
 	    "\"alias\":\"soundbar\",\"type\":\"speaker\"}]}",
 	    "a NUL inside a device address is refused");
 
@@ -1052,7 +1052,7 @@ main(void)
 {
 
 	test_envelope();
-	test_addr();
+	test_address();
 	test_scalars();
 	test_scan();
 	test_pin();

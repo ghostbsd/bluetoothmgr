@@ -35,7 +35,7 @@
 #define	HCSECD_MARKER		"# managed by bluetoothmgr"
 
 /* A1.2.1. get_key() falls back to this entry for any device without one. */
-#define	HCSECD_DEFAULT_ADDR	{ 0, 0, 0, 0, 0, 0 }
+#define	HCSECD_DEFAULT_ADDRESS	{ 0, 0, 0, 0, 0, 0 }
 
 struct hcsecd_db;
 
@@ -76,11 +76,11 @@ int		  hcsecd_dirty(const struct hcsecd_db *db);
 /* How many device blocks the model holds, parseable or not. */
 size_t		  hcsecd_count(const struct hcsecd_db *db);
 
-/* addr is a bdaddr_t's six bytes, b[0] first. */
+/* address is a bdaddr_t's six bytes, b[0] first. */
 int		  hcsecd_has_block(const struct hcsecd_db *db,
-		      const uint8_t *addr);
+		      const uint8_t *address);
 int		  hcsecd_is_managed(const struct hcsecd_db *db,
-		      const uint8_t *addr);
+		      const uint8_t *address);
 
 /*
  * A3.3: presence of a key is reportable, its value is not. There is
@@ -88,14 +88,14 @@ int		  hcsecd_is_managed(const struct hcsecd_db *db,
  * it can be re-emitted, and nothing here returns it.
  */
 int		  hcsecd_has_key(const struct hcsecd_db *db,
-		      const uint8_t *addr);
+		      const uint8_t *address);
 
 /* The name as it appears between the quotes, or NULL. Dies with the model. */
 const char	 *hcsecd_name_for(const struct hcsecd_db *db,
-		      const uint8_t *addr);
+		      const uint8_t *address);
 
 /*
- * A1.2.4. Ensure a block exists for addr, carrying name and pin.
+ * A1.2.4. Ensure a block exists for address, carrying name and pin.
  *
  * name and pin are sanitised here through btmgr_sanitise_quoted(), so a caller
  * cannot forget A7.1. A name that sanitises to nothing becomes an address
@@ -108,14 +108,14 @@ const char	 *hcsecd_name_for(const struct hcsecd_db *db,
  * Returns HCSECD_REFUSED for the default entry, HCSECD_KEPT for a block we did
  * not author unless force is set.
  */
-enum hcsecd_result hcsecd_set(struct hcsecd_db *db, const uint8_t *addr,
+enum hcsecd_result hcsecd_set(struct hcsecd_db *db, const uint8_t *address,
 		      const struct hcsecd_entry *e, int force);
 
 /*
- * Drop the block for addr. Refuses the default entry always. Only removes a
+ * Drop the block for address. Refuses the default entry always. Only removes a
  * block we authored unless force is set.
  */
-enum hcsecd_result hcsecd_remove(struct hcsecd_db *db, const uint8_t *addr,
+enum hcsecd_result hcsecd_remove(struct hcsecd_db *db, const uint8_t *address,
 		      int force);
 
 /*

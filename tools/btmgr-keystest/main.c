@@ -203,17 +203,17 @@ static void
 test_addrs(void)
 {
 	struct keys_db	*db;
-	uint8_t		 got[4][BTMGR_ADDR_LEN];
-	char		 s[BTMGR_ADDR_BUFSZ];
+	uint8_t		 got[4][BTMGR_ADDRESS_LEN];
+	char		 s[BTMGR_ADDRESS_BUFSZ];
 
 	printf("\nA3.4 finding orphans\n");
 
 	db = keys_parse(two);
 	ok(keys_addrs(db, got, 4) == 2, "both addresses are listed");
 
-	btmgr_addr_format(got[0], s, sizeof(s));
+	btmgr_address_format(got[0], s, sizeof(s));
 	eq(s, "0a:bb:cc:11:22:01", "the first in file order");
-	btmgr_addr_format(got[1], s, sizeof(s));
+	btmgr_address_format(got[1], s, sizeof(s));
 	eq(s, "aa:bb:cc:11:22:02", "then the second");
 
 	ok(keys_addrs(db, NULL, 0) == 2,

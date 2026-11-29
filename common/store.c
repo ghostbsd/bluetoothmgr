@@ -27,7 +27,7 @@
 #include "memcheck.h"	/* IWYU pragma: keep */
 
 struct dev {
-	uint8_t		 addr[BTMGR_ADDR_LEN];
+	uint8_t		 address[BTMGR_ADDRESS_LEN];
 	char		*name;
 	char		*alias;
 	char		*type;
@@ -44,7 +44,7 @@ struct store {
 	int		 dirty;
 };
 
-static struct dev *find_dev(const struct store *st, const uint8_t *addr);
+static struct dev *find_dev(const struct store *st, const uint8_t *address);
 static struct dev *push_dev(struct store *st);
 static int	 set_str(char **slot, const char *val, int *changed);
 
@@ -77,13 +77,13 @@ push_dev(struct store *st)
 }
 
 static struct dev *
-find_dev(const struct store *st, const uint8_t *addr)
+find_dev(const struct store *st, const uint8_t *address)
 {
 	size_t	 i;
 
 	for (i = 0; i < st->n; i++)
 		if (!st->d[i].deleted &&
-		    memcmp(st->d[i].addr, addr, BTMGR_ADDR_LEN) == 0)
+		    memcmp(st->d[i].address, address, BTMGR_ADDRESS_LEN) == 0)
 			return (&st->d[i]);
 
 	return (NULL);
@@ -160,26 +160,29 @@ store_parse(const char *text, int *malformed, size_t *skipped)
 		json_t		*f;
 		const char	*as;
 		struct dev	*d;
-		uint8_t		 addr[BTMGR_ADDR_LEN];
+		uint8_t		 address[BTMGR_ADDRESS_LEN];
 
 		if (!json_is_object(o)) {
 			nskip++;
 			continue;
 		}
 
-		f = json_object_get(o, "addr");
+		f = json_object_get(o, "address");
+		/* Stores written before the rename use "addr". */
+		if (f == NULL)
+			f = json_object_get(o, "addr");
 		if (!json_is_string(f)) {
 			nskip++;
 			continue;
 		}
 		as = json_string_value(f);
-		if (btmgr_addr_parse(as, strlen(as), addr) != 0) {
+		if (btmgr_address_parse(as, strlen(as), address) != 0) {
 			nskip++;
 			continue;
 		}
 
 		/* A duplicate address would give two records for one device. */
-		if (find_dev(st, addr) != NULL) {
+		if (find_dev(st, address) != NULL) {
 			nskip++;
 			continue;
 		}
@@ -190,7 +193,7 @@ store_parse(const char *text, int *malformed, size_t *skipped)
 			store_free(st);
 			return (NULL);
 		}
-		memcpy(d->addr, addr, BTMGR_ADDR_LEN);
+		memcpy(d->address, address, BTMGR_ADDRESS_LEN);
 
 		/*
 		 * Only these fields are read. A4.1: a "pin" or "key" that
@@ -273,62 +276,62 @@ store_count(const struct store *st)
 }
 
 int
-store_has(const struct store *st, const uint8_t *addr)
+store_has(const struct store *st, const uint8_t *address)
 {
 
-	return (find_dev(st, addr) != NULL);
+	return (find_dev(st, address) != NULL);
 }
 
 const char *
-store_name(const struct store *st, const uint8_t *addr)
+store_name(const struct store *st, const uint8_t *address)
 {
-	struct dev	*d = find_dev(st, addr);
+	struct dev	*d = find_dev(st, address);
 
 	return (d == NULL ? NULL : d->name);
 }
 
 const char *
-store_alias(const struct store *st, const uint8_t *addr)
+store_alias(const struct store *st, const uint8_t *address)
 {
-	struct dev	*d = find_dev(st, addr);
+	struct dev	*d = find_dev(st, address);
 
 	return (d == NULL ? NULL : d->alias);
 }
 
 const char *
-store_type(const struct store *st, const uint8_t *addr)
+store_type(const struct store *st, const uint8_t *address)
 {
-	struct dev	*d = find_dev(st, addr);
+	struct dev	*d = find_dev(st, address);
 
 	return (d == NULL ? NULL : d->type);
 }
 
 int64_t
-store_first_seen(const struct store *st, const uint8_t *addr)
+store_first_seen(const struct store *st, const uint8_t *address)
 {
-	struct dev	*d = find_dev(st, addr);
+	struct dev	*d = find_dev(st, address);
 
 	return (d == NULL ? 0 : d->first_seen);
 }
 
 int64_t
-store_last_connected(const struct store *st, const uint8_t *addr)
+store_last_connected(const struct store *st, const uint8_t *address)
 {
-	struct dev	*d = find_dev(st, addr);
+	struct dev	*d = find_dev(st, address);
 
 	return (d == NULL ? 0 : d->last_connected);
 }
 
 int
-store_auto_connect(const struct store *st, const uint8_t *addr)
+store_auto_connect(const struct store *st, const uint8_t *address)
 {
-	struct dev	*d = find_dev(st, addr);
+	struct dev	*d = find_dev(st, address);
 
 	return (d == NULL ? 0 : d->auto_connect);
 }
 
 size_t
-store_addrs(const struct store *st, uint8_t (*out)[BTMGR_ADDR_LEN], size_t max)
+store_addresses(const struct store *st, uint8_t (*out)[BTMGR_ADDRESS_LEN], size_t max)
 {
 	size_t	 i, n = 0;
 
@@ -336,7 +339,7 @@ store_addrs(const struct store *st, uint8_t (*out)[BTMGR_ADDR_LEN], size_t max)
 		if (st->d[i].deleted)
 			continue;
 		if (out != NULL && n < max)
-			memcpy(out[n], st->d[i].addr, BTMGR_ADDR_LEN);
+			memcpy(out[n], st->d[i].address, BTMGR_ADDRESS_LEN);
 		n++;
 	}
 
@@ -344,18 +347,18 @@ store_addrs(const struct store *st, uint8_t (*out)[BTMGR_ADDR_LEN], size_t max)
 }
 
 enum store_result
-store_set(struct store *st, const uint8_t *addr, const char *name,
+store_set(struct store *st, const uint8_t *address, const char *name,
     const char *alias, const char *type, int64_t now)
 {
 	struct dev	*d;
 	int		 changed = 0;
 
-	d = find_dev(st, addr);
+	d = find_dev(st, address);
 	if (d == NULL) {
 		d = push_dev(st);
 		if (d == NULL)
 			return (STORE_ERROR);
-		memcpy(d->addr, addr, BTMGR_ADDR_LEN);
+		memcpy(d->address, address, BTMGR_ADDRESS_LEN);
 		d->first_seen = now;
 		changed = 1;
 	}
@@ -374,9 +377,9 @@ store_set(struct store *st, const uint8_t *addr, const char *name,
 }
 
 enum store_result
-store_touch_connected(struct store *st, const uint8_t *addr, int64_t when)
+store_touch_connected(struct store *st, const uint8_t *address, int64_t when)
 {
-	struct dev	*d = find_dev(st, addr);
+	struct dev	*d = find_dev(st, address);
 
 	if (d == NULL)
 		return (STORE_ABSENT);
@@ -390,9 +393,9 @@ store_touch_connected(struct store *st, const uint8_t *addr, int64_t when)
 }
 
 enum store_result
-store_set_auto_connect(struct store *st, const uint8_t *addr, int on)
+store_set_auto_connect(struct store *st, const uint8_t *address, int on)
 {
-	struct dev	*d = find_dev(st, addr);
+	struct dev	*d = find_dev(st, address);
 
 	if (d == NULL)
 		return (STORE_ABSENT);
@@ -406,9 +409,9 @@ store_set_auto_connect(struct store *st, const uint8_t *addr, int on)
 }
 
 enum store_result
-store_remove(struct store *st, const uint8_t *addr)
+store_remove(struct store *st, const uint8_t *address)
 {
-	struct dev	*d = find_dev(st, addr);
+	struct dev	*d = find_dev(st, address);
 
 	if (d == NULL)
 		return (STORE_ABSENT);
@@ -440,7 +443,7 @@ store_emit(const struct store *st, size_t *lenp)
 	for (i = 0; i < st->n; i++) {
 		struct dev	*d = &st->d[i];
 		json_t		*o;
-		char		 as[BTMGR_ADDR_BUFSZ];
+		char		 as[BTMGR_ADDRESS_BUFSZ];
 
 		if (d->deleted)
 			continue;
@@ -451,8 +454,8 @@ store_emit(const struct store *st, size_t *lenp)
 			return (NULL);
 		}
 
-		btmgr_addr_format(d->addr, as, sizeof(as));
-		json_object_set_new(o, "addr", json_string(as));
+		btmgr_address_format(d->address, as, sizeof(as));
+		json_object_set_new(o, "address", json_string(as));
 		json_object_set_new(o, "name",
 		    d->name == NULL ? json_null() : json_string(d->name));
 		json_object_set_new(o, "alias",

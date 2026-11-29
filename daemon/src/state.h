@@ -15,7 +15,7 @@
 
 /* One device from the A4 store, as B5's devices array reports it. */
 struct state_device {
-	uint8_t			addr[BTMGR_ADDR_LEN];
+	uint8_t			address[BTMGR_ADDRESS_LEN];
 	char			name[BTMGR_NAME_SIZE];
 	char			alias[BTMGR_ALIAS_BUFSZ];
 	char			type[STATE_TYPE_SIZE];

@@ -32,10 +32,10 @@ static void	 eq(const char *got, const char *want, const char *what);
 static char	*roundtrip(const char *text);
 static int	 has(const char *hay, const char *needle);
 
-static const uint8_t	 defaddr[6] = { 0, 0, 0, 0, 0, 0 };
+static const uint8_t	 default_address[6] = { 0, 0, 0, 0, 0, 0 };
 static const uint8_t	 dummy1[6] = { 0x05, 0x04, 0x03, 0x02, 0x01, 0x00 };
 static const uint8_t	 dummy2[6] = { 0x55, 0x44, 0x33, 0x22, 0x11, 0x00 };
-static const uint8_t	 speaker_addr[6] = { 0x02, 0x22, 0x11, 0xcc, 0xbb, 0xaa };
+static const uint8_t	 speaker_address[6] = { 0x02, 0x22, 0x11, 0xcc, 0xbb, 0xaa };
 
 /* The base system template, verbatim. */
 static const char	 tmpl[] =
@@ -171,11 +171,11 @@ test_parse(void)
 
 	db = hcsecd_parse(tmpl);
 	ok(hcsecd_count(db) == 3, "the template holds three blocks");
-	ok(hcsecd_has_block(db, defaddr), "the default entry is found");
+	ok(hcsecd_has_block(db, default_address), "the default entry is found");
 	ok(hcsecd_has_block(db, dummy1), "the first Dummy is found");
 	ok(hcsecd_has_block(db, dummy2), "the second Dummy is found");
-	ok(!hcsecd_has_block(db, speaker_addr), "an absent address is not found");
-	eq(hcsecd_name_for(db, defaddr), "Default entry",
+	ok(!hcsecd_has_block(db, speaker_address), "an absent address is not found");
+	eq(hcsecd_name_for(db, default_address), "Default entry",
 	    "the default entry's name is read");
 
 	/* A3.3: presence is reportable, the value is not, and has no accessor. */
@@ -190,10 +190,10 @@ test_parse(void)
 	db = hcsecd_parse("device {\n\tbdaddr\t0:1:2:3:4:5;\n\tpin\tnopin;\n}\n");
 	ok(hcsecd_count(db) == 1, "a short-form address still makes a block");
 	{
-		static const uint8_t shortaddr[6] =
+		static const uint8_t short_address[6] =
 		    { 0x05, 0x04, 0x03, 0x02, 0x01, 0x00 };
 
-		ok(!hcsecd_has_block(db, shortaddr),
+		ok(!hcsecd_has_block(db, short_address),
 		    "but it is unparsed, since hcsecd would reject it too");
 	}
 	hcsecd_free(db);
@@ -207,7 +207,7 @@ test_parse(void)
 
 	/* Grammar fact 4: device { } does not lex. */
 	db = hcsecd_parse("device {\n}\n");
-	ok(hcsecd_count(db) == 1 && !hcsecd_has_block(db, defaddr),
+	ok(hcsecd_count(db) == 1 && !hcsecd_has_block(db, default_address),
 	    "an empty block is kept but never modelled");
 	hcsecd_free(db);
 
@@ -235,10 +235,10 @@ test_set(void)
 
 	/* A1.2.1: the default entry is not ours, at all, ever. */
 	db = hcsecd_parse(tmpl);
-	ok(hcsecd_set(db, defaddr,
+	ok(hcsecd_set(db, default_address,
 	    &(struct hcsecd_entry){ .name = "Mine", .pin = "1234" }, 0) == HCSECD_REFUSED,
 	    "the default entry is refused");
-	ok(hcsecd_set(db, defaddr,
+	ok(hcsecd_set(db, default_address,
 	    &(struct hcsecd_entry){ .name = "Mine", .pin = "1234" }, 1) == HCSECD_REFUSED,
 	    "and force does not override that");
 	ok(!hcsecd_dirty(db), "so the model stays clean");
@@ -256,7 +256,7 @@ test_set(void)
 
 	/* A1.2.4: a new device gets a block, canonically, with its marker. */
 	db = hcsecd_parse(tmpl);
-	ok(hcsecd_set(db, speaker_addr,
+	ok(hcsecd_set(db, speaker_address,
 	    &(struct hcsecd_entry){ .name = "Soundbar X900", .pin = "0000" }, 0) == HCSECD_CHANGED,
 	    "a new device is appended");
 	out = hcsecd_emit(db, NULL);
@@ -273,7 +273,7 @@ test_set(void)
 
 	/* A7.1 cannot be forgotten, because it happens in here. */
 	db = hcsecd_parse(tmpl);
-	hcsecd_set(db, speaker_addr, &(struct hcsecd_entry){
+	hcsecd_set(db, speaker_address, &(struct hcsecd_entry){
 	    .name = "evil\";\n};\ndevice {\n\tbdaddr 00:00:00:00:00:00",
 	    .pin = NULL }, 0);
 	out = hcsecd_emit(db, NULL);
@@ -285,7 +285,7 @@ test_set(void)
 
 	/* Grammar fact 2: "" does not lex, so an empty name needs a fallback. */
 	db = hcsecd_parse(tmpl);
-	hcsecd_set(db, speaker_addr, &(struct hcsecd_entry){ .name = "", .pin = NULL }, 0);
+	hcsecd_set(db, speaker_address, &(struct hcsecd_entry){ .name = "", .pin = NULL }, 0);
 	out = hcsecd_emit(db, NULL);
 	ok(has(out, "\tname\t\"bt-112202\";\n"),
 	    "an empty name becomes an address-derived one, never \"\"");
@@ -293,7 +293,7 @@ test_set(void)
 	hcsecd_free(db);
 
 	db = hcsecd_parse(tmpl);
-	hcsecd_set(db, speaker_addr,
+	hcsecd_set(db, speaker_address,
 	    &(struct hcsecd_entry){ .name = NULL, .pin = NULL }, 0);
 	out = hcsecd_emit(db, NULL);
 	ok(has(out, "\tname\t\"bt-112202\";\n"), "and so does a NULL name");
@@ -302,7 +302,7 @@ test_set(void)
 	hcsecd_free(db);
 
 	db = hcsecd_parse(tmpl);
-	hcsecd_set(db, speaker_addr,
+	hcsecd_set(db, speaker_address,
 	    &(struct hcsecd_entry){ .name = "Speaker", .pin = "" }, 0);
 	out = hcsecd_emit(db, NULL);
 	ok(has(out, "\tpin\tnopin;\n"), "an empty pin also emits nopin");
@@ -311,20 +311,20 @@ test_set(void)
 
 	/* A0.5: the same call twice must not dirty anything the second time. */
 	db = hcsecd_parse(tmpl);
-	hcsecd_set(db, speaker_addr,
+	hcsecd_set(db, speaker_address,
 	    &(struct hcsecd_entry){ .name = "Speaker", .pin = "0000" }, 0);
 	out = hcsecd_emit(db, NULL);
 	hcsecd_free(db);
 
 	db = hcsecd_parse(out);
 	free(out);
-	ok(hcsecd_is_managed(db, speaker_addr),
+	ok(hcsecd_is_managed(db, speaker_address),
 	    "the marker survives a round trip, so the block is still ours");
-	ok(hcsecd_set(db, speaker_addr,
+	ok(hcsecd_set(db, speaker_address,
 	    &(struct hcsecd_entry){ .name = "Speaker", .pin = "0000" }, 0) == HCSECD_UNCHANGED,
 	    "setting the same values again reports unchanged");
 	ok(!hcsecd_dirty(db), "and does not dirty the model");
-	ok(hcsecd_set(db, speaker_addr,
+	ok(hcsecd_set(db, speaker_address,
 	    &(struct hcsecd_entry){ .name = "Speaker2", .pin = "0000" }, 0) == HCSECD_CHANGED,
 	    "a different name updates it");
 	out = hcsecd_emit(db, NULL);
@@ -365,9 +365,9 @@ test_key_preserved(void)
 	printf("\nkey preservation\n");
 
 	db = hcsecd_parse(mine);
-	ok(hcsecd_is_managed(db, speaker_addr), "the block is ours");
-	ok(hcsecd_has_key(db, speaker_addr), "and it has a key");
-	ok(hcsecd_set(db, speaker_addr,
+	ok(hcsecd_is_managed(db, speaker_address), "the block is ours");
+	ok(hcsecd_has_key(db, speaker_address), "and it has a key");
+	ok(hcsecd_set(db, speaker_address,
 	    &(struct hcsecd_entry){ .name = "New", .pin = NULL }, 0) == HCSECD_CHANGED,
 	    "renaming it succeeds");
 	out = hcsecd_emit(db, NULL);
@@ -387,13 +387,13 @@ test_remove(void)
 	printf("\nhcsecd_remove\n");
 
 	db = hcsecd_parse(tmpl);
-	ok(hcsecd_remove(db, defaddr, 0) == HCSECD_REFUSED,
+	ok(hcsecd_remove(db, default_address, 0) == HCSECD_REFUSED,
 	    "the default entry cannot be removed");
-	ok(hcsecd_remove(db, defaddr, 1) == HCSECD_REFUSED,
+	ok(hcsecd_remove(db, default_address, 1) == HCSECD_REFUSED,
 	    "not even with force");
 	ok(hcsecd_remove(db, dummy1, 0) == HCSECD_KEPT,
 	    "a block we did not author is not ours to remove");
-	ok(hcsecd_remove(db, speaker_addr, 0) == HCSECD_UNCHANGED,
+	ok(hcsecd_remove(db, speaker_address, 0) == HCSECD_UNCHANGED,
 	    "removing an absent address changes nothing");
 	out = hcsecd_emit(db, NULL);
 	eq(out, tmpl, "so the file is unchanged");
@@ -402,14 +402,14 @@ test_remove(void)
 
 	/* Ours goes without force, and the file returns to its original bytes. */
 	db = hcsecd_parse(tmpl);
-	hcsecd_set(db, speaker_addr,
+	hcsecd_set(db, speaker_address,
 	    &(struct hcsecd_entry){ .name = "Doomed", .pin = NULL }, 0);
 	out = hcsecd_emit(db, NULL);
 	hcsecd_free(db);
 
 	db = hcsecd_parse(out);
 	free(out);
-	ok(hcsecd_remove(db, speaker_addr, 0) == HCSECD_CHANGED,
+	ok(hcsecd_remove(db, speaker_address, 0) == HCSECD_CHANGED,
 	    "a block we authored is removed without force");
 	out = hcsecd_emit(db, NULL);
 	eq(out, tmpl, "and the file returns to exactly what it was");
@@ -446,7 +446,7 @@ test_dedupe(void)
 
 	db = hcsecd_parse(dup);
 	ok(hcsecd_count(db) == 2, "both duplicates are parsed");
-	eq(hcsecd_name_for(db, speaker_addr), "first",
+	eq(hcsecd_name_for(db, speaker_address), "first",
 	    "and lookup finds the first, as hcsecd does");
 	ok(!hcsecd_dirty(db), "parsing does not drop them by itself");
 
@@ -475,18 +475,18 @@ test_marker_discipline(void)
 
 	db = hcsecd_parse(HCSECD_MARKER "\ndevice {\n"
 	    "\tbdaddr\taa:bb:cc:11:22:02;\n\tpin\tnopin;\n}\n");
-	ok(hcsecd_is_managed(db, speaker_addr), "a marker on the preceding line claims it");
+	ok(hcsecd_is_managed(db, speaker_address), "a marker on the preceding line claims it");
 	hcsecd_free(db);
 
 	db = hcsecd_parse(HCSECD_MARKER "\n\ndevice {\n"
 	    "\tbdaddr\taa:bb:cc:11:22:02;\n\tpin\tnopin;\n}\n");
-	ok(!hcsecd_is_managed(db, speaker_addr),
+	ok(!hcsecd_is_managed(db, speaker_address),
 	    "a blank line between them means it is not ours");
 	hcsecd_free(db);
 
 	db = hcsecd_parse("# managed by someone else\ndevice {\n"
 	    "\tbdaddr\taa:bb:cc:11:22:02;\n\tpin\tnopin;\n}\n");
-	ok(!hcsecd_is_managed(db, speaker_addr), "another comment does not claim it");
+	ok(!hcsecd_is_managed(db, speaker_address), "another comment does not claim it");
 	hcsecd_free(db);
 
 	{
@@ -494,7 +494,7 @@ test_marker_discipline(void)
 
 		(void)snprintf(buf, sizeof(buf), "%s%s", block, HCSECD_MARKER "\n");
 		db = hcsecd_parse(buf);
-		ok(!hcsecd_is_managed(db, speaker_addr),
+		ok(!hcsecd_is_managed(db, speaker_address),
 		    "a marker after the block does not claim it");
 		hcsecd_free(db);
 	}

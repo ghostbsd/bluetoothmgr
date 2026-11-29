@@ -31,7 +31,7 @@ static void	 eq(const char *got, const char *want, const char *what);
 static char	*roundtrip(const char *text);
 
 /* Documentation addresses, in bdaddr_t storage order. */
-static const uint8_t	 speaker_addr[6] = { 0x02, 0x22, 0x11, 0xcc, 0xbb, 0xaa };
+static const uint8_t	 speaker_address[6] = { 0x02, 0x22, 0x11, 0xcc, 0xbb, 0xaa };
 static const uint8_t	 phones[6] = { 0x01, 0x22, 0x11, 0xcc, 0xbb, 0x0a };
 static const uint8_t	 fresh[6] = { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06 };
 
@@ -150,7 +150,7 @@ test_roundtrip(void)
 		struct hosts_db	*cdb;
 
 		cdb = hosts_parse("aa:bb:cc:11:22:02\tspeaker_addr\t# my speaker\n");
-		ok(hosts_alias_for(cdb, speaker_addr) == NULL,
+		ok(hosts_alias_for(cdb, speaker_address) == NULL,
 		    "and is not modelled, so it can never be rewritten");
 		hosts_free(cdb);
 	}
@@ -186,7 +186,7 @@ test_lookup(void)
 
 	eq(hosts_alias_for(db, phones), "headphones",
 	    "a record separated by spaces is found");
-	eq(hosts_alias_for(db, speaker_addr), "speaker_addr",
+	eq(hosts_alias_for(db, speaker_address), "speaker_addr",
 	    "a record separated by a tab is found");
 	ok(hosts_alias_for(db, fresh) == NULL, "an absent address is not found");
 
@@ -262,7 +262,7 @@ test_set(void)
 
 	/* A2.6 and A0.4: a record the user wrote is not ours to rewrite. */
 	db = hosts_parse(real_file);
-	ok(hosts_set(db, speaker_addr, "Soundbar_X900", 0) == HOSTS_KEPT,
+	ok(hosts_set(db, speaker_address, "Soundbar_X900", 0) == HOSTS_KEPT,
 	    "a hand-written record is kept, not overwritten");
 	ok(!hosts_dirty(db), "and the model stays clean");
 	out = hosts_emit(db, NULL);
@@ -272,7 +272,7 @@ test_set(void)
 
 	/* force is the user asking for it explicitly. */
 	db = hosts_parse(real_file);
-	ok(hosts_set(db, speaker_addr, "Soundbar_X900", 1) == HOSTS_CHANGED,
+	ok(hosts_set(db, speaker_address, "Soundbar_X900", 1) == HOSTS_CHANGED,
 	    "force takes over a hand-written record");
 	out = hosts_emit(db, NULL);
 	ok(strstr(out, "aa:bb:cc:11:22:02\tSoundbar_X900\n") != NULL,
@@ -386,26 +386,26 @@ test_marker_discipline(void)
 	printf("\nmarker discipline\n");
 
 	db = hosts_parse(HOSTS_MARKER "\naa:bb:cc:11:22:02\tspeaker_addr\n");
-	ok(hosts_is_managed(db, speaker_addr), "a marker on the preceding line claims it");
+	ok(hosts_is_managed(db, speaker_address), "a marker on the preceding line claims it");
 	hosts_free(db);
 
 	db = hosts_parse(HOSTS_MARKER "\n\naa:bb:cc:11:22:02\tspeaker_addr\n");
-	ok(!hosts_is_managed(db, speaker_addr),
+	ok(!hosts_is_managed(db, speaker_address),
 	    "a blank line between them means it is not ours");
 	hosts_free(db);
 
 	db = hosts_parse("aa:bb:cc:11:22:02\tspeaker_addr\n" HOSTS_MARKER "\n");
-	ok(!hosts_is_managed(db, speaker_addr),
+	ok(!hosts_is_managed(db, speaker_address),
 	    "a marker after the record does not claim it");
 	hosts_free(db);
 
 	db = hosts_parse("  \t" HOSTS_MARKER "\naa:bb:cc:11:22:02\tspeaker_addr\n");
-	ok(hosts_is_managed(db, speaker_addr), "an indented marker still claims it");
+	ok(hosts_is_managed(db, speaker_address), "an indented marker still claims it");
 	hosts_free(db);
 
 	db = hosts_parse("# managed by something else\n"
 	    "aa:bb:cc:11:22:02\tspeaker_addr\n");
-	ok(!hosts_is_managed(db, speaker_addr), "another comment does not claim it");
+	ok(!hosts_is_managed(db, speaker_address), "another comment does not claim it");
 	hosts_free(db);
 }
 
@@ -420,10 +420,10 @@ test_parse_edges(void)
 	/* bt_aton() accepts short fields, so the file may contain them. */
 	db = hosts_parse("1:2:3:4:5:6\tshortform\n");
 	{
-		static const uint8_t shortaddr[6] =
+		static const uint8_t short_address[6] =
 		    { 0x06, 0x05, 0x04, 0x03, 0x02, 0x01 };
 
-		eq(hosts_alias_for(db, shortaddr), "shortform",
+		eq(hosts_alias_for(db, short_address), "shortform",
 		    "a short-form address parses as bt_aton would");
 	}
 	hosts_free(db);

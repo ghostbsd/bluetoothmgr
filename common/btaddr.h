@@ -16,7 +16,7 @@
  * about what an address is, which is how a record ends up written in a form the
  * reader will not accept.
  *
- * Byte order throughout is libbluetooth's: addr[0] is the octet printed last.
+ * Byte order throughout is libbluetooth's: address[0] is the octet printed last.
  */
 
 #ifndef BTMGR_BTADDR_H_
@@ -25,23 +25,23 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define	BTMGR_ADDR_LEN		6
-#define	BTMGR_ADDR_STRLEN	17	/* "00:11:22:33:44:55" */
-#define	BTMGR_ADDR_BUFSZ	(BTMGR_ADDR_STRLEN + 1)
+#define	BTMGR_ADDRESS_LEN		6
+#define	BTMGR_ADDRESS_STRLEN	17	/* "00:11:22:33:44:55" */
+#define	BTMGR_ADDRESS_BUFSZ	(BTMGR_ADDRESS_STRLEN + 1)
 
 /* Value of one hex digit, or -1. Here so every parser agrees on it. */
 int	btmgr_hex_digit(char c);
 
 /* bt_aton() semantics. Returns 0, or -1 if s[0..len) is not an address. */
-int	btmgr_addr_parse(const char *s, size_t len, uint8_t *out);
+int	btmgr_address_parse(const char *s, size_t len, uint8_t *out);
 
 /* hcsecd.conf's lexer: six fields of exactly two hex digits. */
-int	btmgr_addr_parse_strict(const char *s, size_t len, uint8_t *out);
+int	btmgr_address_parse_strict(const char *s, size_t len, uint8_t *out);
 
 /*
  * Format as bt_ntoa() does, lower case, two digits per field. out needs
- * BTMGR_ADDR_BUFSZ. Always writes the full 17 characters plus NUL.
+ * BTMGR_ADDRESS_BUFSZ. Always writes the full 17 characters plus NUL.
  */
-void	btmgr_addr_format(const uint8_t *addr, char *out, size_t outlen);
+void	btmgr_address_format(const uint8_t *address, char *out, size_t outlen);
 
 #endif /* !BTMGR_BTADDR_H_ */

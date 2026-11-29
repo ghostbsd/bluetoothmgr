@@ -122,7 +122,7 @@ render(json_t *root)
 static json_t *
 adapter_json(const struct btmgr_adapter *a)
 {
-	char	addr[BTMGR_ADDR_STRSIZE];
+	char	address_text[BTMGR_ADDRESS_STRSIZE];
 	char	name[BTMGR_NAME_SIZE];
 	json_t	*o;
 
@@ -139,7 +139,7 @@ adapter_json(const struct btmgr_adapter *a)
 	if (btmgr_sanitise_utf8(a->name, name, sizeof(name)) != 0)
 		name[0] = '\0';
 
-	if (set_string(o, "addr", bt_ntoa(&a->bdaddr, addr)) != 0 ||
+	if (set_string(o, "address", bt_ntoa(&a->bdaddr, address_text)) != 0 ||
 	    set_string(o, "name", name) != 0 ||
 	    set_string(o, "node", a->node) != 0) {
 		json_decref(o);
@@ -152,14 +152,14 @@ adapter_json(const struct btmgr_adapter *a)
 static json_t *
 conn_json(const struct btmgr_conn *c)
 {
-	char	addr[BTMGR_ADDR_STRSIZE];
+	char	address_text[BTMGR_ADDRESS_STRSIZE];
 	json_t	*o;
 
 	o = json_object();
 	if (o == NULL)
 		return (NULL);
 
-	if (set_string(o, "addr", bt_ntoa(&c->bdaddr, addr)) != 0 ||
+	if (set_string(o, "address", bt_ntoa(&c->bdaddr, address_text)) != 0 ||
 	    json_object_set_new(o, "handle", json_integer(c->handle)) != 0 ||
 	    set_string(o, "link", c->acl ? "acl" : "sco") != 0 ||
 	    json_object_set_new(o, "encrypted",
@@ -186,16 +186,16 @@ has_control(const char *text)
 static json_t *
 device_json(const struct state_device *device)
 {
-	char	 address[BTMGR_ADDR_BUFSZ];
+	char	 address[BTMGR_ADDRESS_BUFSZ];
 	json_t	*object;
 
 	object = json_object();
 	if (object == NULL)
 		return (NULL);
 
-	btmgr_addr_format(device->addr, address, sizeof(address));
+	btmgr_address_format(device->address, address, sizeof(address));
 
-	if (set_string(object, "addr", address) != 0 ||
+	if (set_string(object, "address", address) != 0 ||
 	    set_string(object, "name", device->name) != 0 ||
 	    set_string(object, "alias", device->alias) != 0 ||
 	    set_string(object, "type", device->type) != 0) {
@@ -225,9 +225,9 @@ read_adapter(json_t *obj, struct proto_adapter_state *out)
 	if (!json_is_object(obj))
 		return (-1);
 
-	value = json_object_get(obj, "addr");
+	value = json_object_get(obj, "address");
 	if (!json_is_string(value) ||
-	    !bt_aton(json_string_value(value), &out->addr))
+	    !bt_aton(json_string_value(value), &out->address))
 		return (-1);
 
 	value = json_object_get(obj, "name");
@@ -258,9 +258,9 @@ read_connection(json_t *obj, struct proto_connection *out)
 	if (!json_is_object(obj))
 		return (-1);
 
-	value = json_object_get(obj, "addr");
+	value = json_object_get(obj, "address");
 	if (!json_is_string(value) ||
-	    !bt_aton(json_string_value(value), &out->addr))
+	    !bt_aton(json_string_value(value), &out->address))
 		return (-1);
 
 	value = json_object_get(obj, "handle");
@@ -325,8 +325,8 @@ read_device(json_t *obj, struct proto_device *out)
 	if (!json_is_object(obj))
 		return (-1);
 
-	address = string_without_nul(json_object_get(obj, "addr"));
-	if (address == NULL || !bt_aton(address, &out->addr))
+	address = string_without_nul(json_object_get(obj, "address"));
+	if (address == NULL || !bt_aton(address, &out->address))
 		return (-1);
 
 	if (read_text(obj, "name", out->name, sizeof(out->name)) != 0 ||
@@ -401,9 +401,9 @@ read_found_device(json_t *obj, struct proto_found_device *out)
 {
 	json_t	*value;
 
-	value = json_object_get(obj, "addr");
+	value = json_object_get(obj, "address");
 	if (!json_is_string(value) ||
-	    !bt_aton(json_string_value(value), &out->addr))
+	    !bt_aton(json_string_value(value), &out->address))
 		return (-1);
 
 	value = json_object_get(obj, "class");
@@ -600,7 +600,7 @@ set_string(json_t *obj, const char *key, const char *value)
 char *
 proto_encode_cmd(const struct proto_cmd *cmd)
 {
-	char	 addr[BTMGR_ADDR_STRSIZE];
+	char	 address_text[BTMGR_ADDRESS_STRSIZE];
 	json_t	*obj;
 
 	if (cmd == NULL || cmd->id < 0 || cmd->name[0] == '\0')
@@ -622,8 +622,8 @@ proto_encode_cmd(const struct proto_cmd *cmd)
 	    set_string(obj, "cmd", cmd->name) != 0)
 		goto fail;
 
-	if (cmd->has_addr &&
-	    set_string(obj, "addr", bt_ntoa(&cmd->addr, addr)) != 0)
+	if (cmd->has_address &&
+	    set_string(obj, "address", bt_ntoa(&cmd->address, address_text)) != 0)
 		goto fail;
 	if (cmd->has_timeout &&
 	    json_object_set_new(obj, "timeout",
@@ -735,7 +735,7 @@ char *
 proto_device_found_event(const bdaddr_t *address, const uint8_t *device_class,
     const char *type_name)
 {
-	char	 address_text[BTMGR_ADDR_STRSIZE];
+	char	 address_text[BTMGR_ADDRESS_STRSIZE];
 	char	 class_text[sizeof("xx:xx:xx")];
 	json_t	*o;
 
@@ -747,7 +747,7 @@ proto_device_found_event(const bdaddr_t *address, const uint8_t *device_class,
 		return (NULL);
 
 	if (set_string(o, "event", "device_found") != 0 ||
-	    set_string(o, "addr", bt_ntoa(address, address_text)) != 0 ||
+	    set_string(o, "address", bt_ntoa(address, address_text)) != 0 ||
 	    set_string(o, "class", class_text) != 0 ||
 	    set_string(o, "type", type_name) != 0) {
 		json_decref(o);
@@ -849,14 +849,14 @@ proto_parse_cmd(const char *line, size_t length, struct proto_cmd *command,
 	}
 
 	/* A malformed optional field is an error, never read as absent. */
-	value = json_object_get(root, "addr");
+	value = json_object_get(root, "address");
 	if (value != NULL) {
 		if (!json_is_string(value) ||
-		    !bt_aton(json_string_value(value), &command->addr)) {
-			failure = "bad_addr";
+		    !bt_aton(json_string_value(value), &command->address)) {
+			failure = "bad_address";
 			goto bad;
 		}
-		command->has_addr = 1;
+		command->has_address = 1;
 	}
 
 	value = json_object_get(root, "timeout");

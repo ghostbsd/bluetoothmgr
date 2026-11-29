@@ -40,11 +40,11 @@ int	btmgr_sanitise_utf8(const char *in, char *out, size_t outlen);
  * '_', trim leading and trailing separators, truncate to BTMGR_ALIAS_MAX. If
  * no letter or digit survives, fall back to "bt-" plus the last three octets.
  *
- * addr is a bdaddr_t's six bytes, b[0] first (pass dev->bdaddr.b). Needed for
+ * address is a bdaddr_t's six bytes, b[0] first (pass dev->bdaddr.b). Needed for
  * the fallback; NULL there gives EINVAL. out needs BTMGR_ALIAS_BUFSZ and is
  * left untouched on failure.
  */
-int	btmgr_alias_from_name(const char *name, const uint8_t *addr,
+int	btmgr_alias_from_name(const char *name, const uint8_t *address,
 	    char *out, size_t outlen);
 
 /*
@@ -61,7 +61,7 @@ int	btmgr_alias_with_suffix(const char *stem, unsigned int n,
  * hosts? Six colon separated fields of one or two hex digits, so 1:2:3:4:5:6
  * counts. A7.2 already makes this unreachable, since ':' cannot survive it.
  */
-int	btmgr_alias_is_addrlike(const char *s);
+int	btmgr_alias_is_address_like(const char *s);
 
 /* Non-empty, <= BTMGR_ALIAS_MAX, in charset, has an alnum, not address-like. */
 int	btmgr_alias_is_valid(const char *s);
