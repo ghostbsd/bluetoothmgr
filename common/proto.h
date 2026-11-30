@@ -142,6 +142,7 @@ struct proto_found_device {
 	bdaddr_t	address;
 	uint8_t		device_class[NG_HCI_CLASS_SIZE];
 	char		type[BTMGR_TYPE_NAME_MAX];
+	char		name[BTMGR_NAME_SIZE];	/* empty until B7.3 resolves it */
 };
 
 struct proto_msg {
@@ -189,7 +190,7 @@ char	*proto_encode_cmd(const struct proto_cmd *cmd);
 char	*proto_hello(void);
 char	*proto_state_event(const struct state *st);
 char	*proto_device_found_event(const bdaddr_t *address,
-	    const uint8_t *device_class, const char *type_name);
+	    const uint8_t *device_class, const char *type_name, const char *name);
 char	*proto_scan_failed_event(const char *detail);
 char	*proto_ok(int id);
 char	*proto_error(int id, const char *code, const char *detail);

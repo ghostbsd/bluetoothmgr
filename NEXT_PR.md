@@ -2,8 +2,8 @@
 
 - [x] Rename the `addr` field to a descriptive name, in SPEC Part B and in the code.
 - [x] Remove `has_key` from the code: `hcsecd_has_key()`, the protocol and the clients (B5.2).
-- [ ] Answer `powered_off` instead of `no_adapter` when the adapter is present but powered off (B6).
-- [ ] Resolve the device name in A6 step 1 when `pair` has no `name`: the last scan first, then
+- [x] Answer `powered_off` instead of `no_adapter` when the adapter is present but powered off (B6).
+- [x] Resolve the device name in A6 step 1 when `pair` has no `name`: the last scan first, then
   `Remote_Name_Request`, then a name made from the address.
 - [x] Lower the alias limit in the code from 16 to 11 characters (A2.3).
 - [x] Remove `common/keys.c`, `common/keys.h` and `tools/btmgr-keystest`, since the daemon must not read
@@ -13,5 +13,8 @@
   in `pairing.c`, `pairing.h`, `hcsecd.c`, `session.c`, `listen.c` and the tests.
 - [x] Remove the `config_readable` field, which the daemon never set and the SPEC does not have.
 - [ ] Close the rollback window: a pairing rollback can overwrite an admin's edit made during pairing.
+- [ ] Pairing a device hcsecd already has a key for never finishes: the link authenticates with the old key, no
+  `Link_Key_Notification` arrives, and the request ends in `timeout`.
+- [ ] Verify on hardware that `pair` without `name` uses the scan's name or asks the device, once `remove` exists.
 - [ ] Decide whether the daemon may ever create `/etc/bluetooth/hosts` and `hcsecd.conf`, which `safefile_write`
   opens with `O_CREAT`.

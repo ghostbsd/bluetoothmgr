@@ -85,6 +85,44 @@ btmgr_connect_start(const char *node, const bdaddr_t *address)
 }
 
 /*
+ * Ask a remote device for its name. Fire and forget like connect: the name
+ * arrives later as Remote_Name_Request_Complete on the listener.
+ */
+int
+btmgr_remote_name_start(const char *node, const bdaddr_t *address)
+{
+	ng_hci_remote_name_req_cp	request;
+	int				socket_fd, saved;
+
+	if (node == NULL || address == NULL) {
+		errno = EINVAL;
+		return (-1);
+	}
+
+	memset(&request, 0, sizeof(request));
+	bdaddr_copy(&request.bdaddr, address);
+	request.page_scan_rep_mode = NG_HCI_SCAN_REP_MODE0;
+	request.page_scan_mode = NG_HCI_MANDATORY_PAGE_SCAN_MODE;
+	request.clock_offset = 0;
+
+	socket_fd = bt_devopen(node);
+	if (socket_fd < 0)
+		return (-1);
+
+	if (bt_devsend(socket_fd, NG_HCI_OPCODE(NG_HCI_OGF_LINK_CONTROL,
+	    NG_HCI_OCF_REMOTE_NAME_REQ), &request, sizeof(request)) < 0) {
+		saved = errno;
+		bt_devclose(socket_fd);
+		errno = saved;
+		return (-1);
+	}
+
+	bt_devclose(socket_fd);
+
+	return (0);
+}
+
+/*
  * Tear down a connection by handle.
  *
  * Also fire and forget: Disconnection_Complete arrives on the listener like

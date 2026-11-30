@@ -147,6 +147,7 @@ const char	*btmgr_type_name(enum btmgr_type);
 #define	BTMGR_REASON_USER	0x13	/* remote user terminated */
 
 int		 btmgr_connect_start(const char *, const bdaddr_t *);
+int		 btmgr_remote_name_start(const char *, const bdaddr_t *);
 int		 btmgr_disconnect_start(const char *, uint16_t, uint8_t);
 int		 btmgr_authenticate_start(const char *, uint16_t);
 int		 btmgr_set_scan(const char *, int, int);
