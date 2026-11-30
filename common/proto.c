@@ -395,7 +395,7 @@ read_device_class(const char *text, uint8_t *device_class)
 	return (0);
 }
 
-/* Every field is required, as in the adapter object. */
+/* Every field but name is required, as in the adapter object. */
 static int
 read_found_device(json_t *obj, struct proto_found_device *out)
 {
@@ -416,6 +416,12 @@ read_found_device(json_t *obj, struct proto_found_device *out)
 	if (!json_is_string(value) || json_string_value(value)[0] == '\0' ||
 	    strlcpy(out->type, json_string_value(value), sizeof(out->type)) >=
 	    sizeof(out->type))
+		return (-1);
+
+	/* B7.3: absent until the name is resolved. */
+	out->name[0] = '\0';
+	if (json_object_get(obj, "name") != NULL &&
+	    read_text(obj, "name", out->name, sizeof(out->name)) != 0)
 		return (-1);
 
 	return (0);
@@ -729,7 +735,7 @@ fail:
 /* The class prints high byte first, as B5 shows it. */
 char *
 proto_device_found_event(const bdaddr_t *address, const uint8_t *device_class,
-    const char *type_name)
+    const char *type_name, const char *name)
 {
 	char	 address_text[BTMGR_ADDRESS_STRSIZE];
 	char	 class_text[sizeof("xx:xx:xx")];
@@ -745,7 +751,8 @@ proto_device_found_event(const bdaddr_t *address, const uint8_t *device_class,
 	if (set_string(o, "event", "device_found") != 0 ||
 	    set_string(o, "address", bt_ntoa(address, address_text)) != 0 ||
 	    set_string(o, "class", class_text) != 0 ||
-	    set_string(o, "type", type_name) != 0) {
+	    set_string(o, "type", type_name) != 0 ||
+	    (name != NULL && set_string(o, "name", name) != 0)) {
 		json_decref(o);
 		return (NULL);
 	}

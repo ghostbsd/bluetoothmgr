@@ -383,7 +383,7 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 |---|---|
 | `hello` | Once, on connect (B2) |
 | `state` | In answer to `get_state`, and whenever anything changes (A5.4) |
-| `device_found` | During a scan, per inquiry result |
+| `device_found` | During a scan, per inquiry result, and again when its name is resolved (B7.3) |
 | `scan_failed` | A scan ended with a controller error (B7.2) |
 | `device_added` / `device_removed` | Store changes |
 | `pairing_progress` | Stage transitions during A6 |
@@ -393,6 +393,9 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 - **B7.2** When the daemon's own scan ends with an `Inquiry_Complete` carrying
   a non-zero status, the daemon must send `scan_failed` with a `detail` naming
   the status. `scanning` must become false either way.
+- **B7.3** After a scan ends, the daemon must send `Remote_Name_Request`
+  for each device the scan found, one at a time. When a name arrives, it must
+  send `device_found` again for that address, carrying `name`, sanitised per B1.4.
 
 ---
 

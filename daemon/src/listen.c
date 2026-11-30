@@ -41,6 +41,7 @@ static const uint8_t	watched[] = {
 	NG_HCI_EVENT_LINK_KEY_NOTIFICATION,
 	NG_HCI_EVENT_INQUIRY_RESULT,
 	NG_HCI_EVENT_INQUIRY_COMPL,
+	NG_HCI_EVENT_REMOTE_NAME_REQ_COMPL,
 	NG_HCI_EVENT_COMMAND_STATUS,
 	NG_HCI_EVENT_COMMAND_COMPL
 };
@@ -284,10 +285,34 @@ listen_drain(int fd, void (*cb)(const struct listen_report *, void *),
 				bdaddr_copy(&rep.address, &response[i].bdaddr);
 				memcpy(rep.device_class, response[i].uclass,
 				    sizeof(rep.device_class));
+				rep.page_scan_rep_mode = response[i].page_scan_rep_mode;
+				rep.page_scan_mode = response[i].page_scan_mode;
+				rep.clock_offset = le16toh(response[i].clock_offset);
 
 				if (cb != NULL)
 					cb(&rep, arg);
 			}
+			break;
+		}
+
+		/* The name is raw device text; the daemon sanitises it per A7. */
+		case NG_HCI_EVENT_REMOTE_NAME_REQ_COMPL: {
+			ng_hci_remote_name_req_compl_ep	*name_complete;
+
+			if ((size_t)n < sizeof(*e) + sizeof(*name_complete))
+				break;
+
+			name_complete = (ng_hci_remote_name_req_compl_ep *)(e + 1);
+
+			memset(&rep, 0, sizeof(rep));
+			rep.kind = LISTEN_REMOTE_NAME;
+			rep.status = name_complete->status;
+			bdaddr_copy(&rep.address, &name_complete->bdaddr);
+			memcpy(rep.name, name_complete->name, NG_HCI_UNIT_NAME_SIZE);
+			rep.name[NG_HCI_UNIT_NAME_SIZE] = '\0';
+
+			if (cb != NULL)
+				cb(&rep, arg);
 			break;
 		}
 

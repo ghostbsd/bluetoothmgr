@@ -896,7 +896,7 @@ test_device_found(void)
 
 	(void)bt_aton("aa:bb:cc:11:22:03", &address);
 
-	line = proto_device_found_event(&address, device_class, "av");
+	line = proto_device_found_event(&address, device_class, "av", NULL);
 	ok(line != NULL, "a device_found event encodes");
 	if (line == NULL)
 		return;
@@ -915,6 +915,17 @@ test_device_found(void)
 	    sizeof(device_class)) == 0,
 	    "its class comes back low byte first, as it went in");
 	eq(msg.found_device.type, "av", "and its type");
+	eq(msg.found_device.name, "", "and no name before B7.3 resolves one");
+
+	line = proto_device_found_event(&address, device_class, "av", "Speaker");
+	ok(line != NULL && strstr(line, ",\"name\":\"Speaker\"}") != NULL,
+	    "a resolved name is carried");
+	ok(line != NULL && decode_owned(line, &msg) == 0, "and decodes");
+	eq(msg.found_device.name, "Speaker", "with the name intact");
+	rejects_msg("{\"event\":\"device_found\","
+	    "\"address\":\"aa:bb:cc:11:22:03\","
+	    "\"class\":\"28:04:3c\",\"type\":\"av\",\"name\":42}",
+	    "a name that is not a string is refused");
 
 	rejects_msg("{\"event\":\"device_found\",\"class\":\"28:04:3c\","
 	    "\"type\":\"av\"}", "a device_found without address is refused");

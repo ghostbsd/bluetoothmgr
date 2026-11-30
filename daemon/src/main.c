@@ -92,6 +92,9 @@
 #define	PAIRING_TIMEOUT_SEC	60
 #define	SEEN_MAX		256
 
+/* A device that is out of range answers with a page timeout, about 5 s. */
+#define	NAME_TIMEOUT_SEC	15
+
 /* kqueue returns the pointer we registered, so an address names a source. */
 static int	tag_listen_sock;	/* the IPC listening socket */
 static int	tag_hci;		/* the passive HCI event socket */
@@ -102,6 +105,22 @@ static int	tag_devd;		/* devd's event socket */
 struct seen_device {
 	uint8_t		address[BTMGR_ADDRESS_LEN];
 	uint8_t		device_class[NG_HCI_CLASS_SIZE];
+	char		name[BTMGR_NAME_SIZE];	/* empty until B7.3 resolves it */
+	int		name_asked;
+	uint8_t		page_scan_rep_mode;
+	uint8_t		page_scan_mode;
+	uint16_t	clock_offset;
+};
+
+/* A pair request with no name, waiting for Remote_Name_Request before A6. */
+struct pair_naming {
+	int		 active;
+	int		 asked;
+	struct client	*client;
+	int		 id;
+	bdaddr_t	 address;
+	int		 has_pin;
+	char		 pin[BTMGR_PIN_MAX + 1];
 };
 
 /* A6.2 allows one at a time. client may die first, so use client_alive(). */
@@ -131,6 +150,7 @@ struct daemon {
 	struct inflight_table	pending;
 	struct hcsecd_ctl	hcsecd;		/* A8.1, the real pair_ops */
 	struct parked_pairing	pairing;
+	struct pair_naming	pair_naming;
 	int		 clients_full;	/* so a connection flood logs once */
 	int		 unadmitted_full;
 	time_t		 discoverable_until;	/* 0 when not reverting */
@@ -151,6 +171,8 @@ struct daemon {
 	struct seen_device seen[SEEN_MAX];
 	int		 seen_count;
 	int		 seen_next;
+	time_t		 naming_until;		/* 0 when no name request is out */
+	uint8_t		 naming_address[BTMGR_ADDRESS_LEN];
 	int		 devd;
 	volatile int	 quit;
 };
@@ -192,9 +214,15 @@ static void	expire_power_change(struct daemon *d);
 static int	power_change_running(const struct daemon *d);
 static void	apply_detail(struct daemon *d, const struct listen_report *r);
 static void	load_store(struct daemon *d);
-static void	remember_seen(struct daemon *d, const bdaddr_t *address,
-		    const uint8_t *device_class);
+static void	remember_seen(struct daemon *d, const struct listen_report *r);
 static const char *seen_type(const struct daemon *d, const uint8_t *address);
+static const char *seen_name(const struct daemon *d, const uint8_t *address);
+static void	ask_next_name(struct daemon *d);
+static void	apply_remote_name(struct daemon *d, const struct listen_report *r);
+static void	start_pairing(struct daemon *d, struct client *c, int id,
+		    const bdaddr_t *address, const char *name, const char *pin);
+static void	finish_pair_naming(struct daemon *d, const char *name);
+static void	naming_failed(struct daemon *d);
 static void	finish_scan_start(struct daemon *d, int status);
 static void	finish_scan_stop(struct daemon *d, int status);
 static void	remember_scan(struct daemon *d, int inquiry_scan,
@@ -358,6 +386,12 @@ tick(struct daemon *d, time_t now)
 		syslog(LOG_INFO, "scan ended with no inquiry complete");
 		d->scanning = 0;
 		d->scan_until = 0;
+		ask_next_name(d);
+	}
+
+	if (d->naming_until != 0 && now >= d->naming_until) {
+		syslog(LOG_INFO, "remote name request got no answer");
+		naming_failed(d);
 	}
 
 	if (d->scan_status_until != 0 && now >= d->scan_status_until) {
@@ -425,6 +459,10 @@ next_deadline(const struct daemon *d)
 	if (candidate != 0 && (earliest == 0 || candidate < earliest))
 		earliest = candidate;
 
+	candidate = d->naming_until;
+	if (candidate != 0 && (earliest == 0 || candidate < earliest))
+		earliest = candidate;
+
 	return (earliest);
 }
 
@@ -489,6 +527,8 @@ drop_client(struct daemon *d, struct client *c)
 	 */
 	if (d->pairing.client == c)
 		d->pairing.client = NULL;
+	if (d->pair_naming.client == c)
+		d->pair_naming.client = NULL;
 	if (d->power_client == c)
 		d->power_client = NULL;
 	if (d->scan_client == c)
@@ -586,6 +626,7 @@ finish_pairing(struct daemon *d, const bdaddr_t *address)
 	    (int64_t)time(NULL), &report);
 
 	memset(&d->pairing, 0, sizeof(d->pairing));
+	ask_next_name(d);
 
 	if (r == PAIR_DONE && report.detail[0] != '\0')
 		syslog(LOG_WARNING, "paired, but %s", report.detail);
@@ -619,6 +660,7 @@ abandon_pairing(struct daemon *d, const char *code, const char *why)
 
 	(void)pairing_abort(&d->paths, &ops, &d->pairing.state, &report);
 	memset(&d->pairing, 0, sizeof(d->pairing));
+	ask_next_name(d);
 
 	/*
 	 * Drop the link step 5 opened. A failed authentication leaves the ACL
@@ -680,10 +722,11 @@ on_completion(const struct listen_report *r, void *arg)
 
 		if (!d->scanning)
 			return;
-		remember_seen(d, &r->address, r->device_class);
+		remember_seen(d, r);
 
 		line = proto_device_found_event(&r->address, r->device_class,
-		    btmgr_type_name(btmgr_class_type(r->device_class)));
+		    btmgr_type_name(btmgr_class_type(r->device_class)),
+		    seen_name(d, (const uint8_t *)&r->address));
 		broadcast(d, line);
 		free(line);
 		return;
@@ -702,10 +745,22 @@ on_completion(const struct listen_report *r, void *arg)
 		d->scanning = 0;
 		d->scan_until = 0;
 		d->dirty = 1;
+		ask_next_name(d);
+		return;
+	}
+
+	if (r->kind == LISTEN_REMOTE_NAME) {
+		apply_remote_name(d, r);
 		return;
 	}
 
 	if (r->kind == LISTEN_COMMAND_STATUS) {
+		if (d->naming_until != 0 && r->status != 0 &&
+		    r->opcode == NG_HCI_OPCODE(NG_HCI_OGF_LINK_CONTROL,
+		    NG_HCI_OCF_REMOTE_NAME_REQ)) {
+			naming_failed(d);
+			return;
+		}
 		if (d->scan_status_until != 0 && !d->scan_stopping &&
 		    r->opcode == NG_HCI_OPCODE(NG_HCI_OGF_LINK_CONTROL,
 		    NG_HCI_OCF_INQUIRY))
@@ -785,11 +840,8 @@ on_completion(const struct listen_report *r, void *arg)
 static void
 do_pair(struct daemon *d, struct client *c, const struct proto_cmd *cmd)
 {
-	struct pair_ops		 ops = pair_ops_for(d);
-	struct pair_report	 report;
-	enum pair_result	 r;
-
-	int	 i;
+	const char	*name;
+	int		 i;
 
 	if (!cmd->has_address) {
 		reply(d, c, proto_error(cmd->id, "bad_address",
@@ -810,56 +862,111 @@ do_pair(struct daemon *d, struct client *c, const struct proto_cmd *cmd)
 		}
 	}
 
-	r = pairing_begin(&d->paths, &ops, (const uint8_t *)&cmd->address,
-	    cmd->has_device_name ? cmd->device_name : NULL,
-	    cmd->has_pin ? cmd->pin : NULL, &d->pairing.state, &report);
+	/* A6 step 1: the client's name, else the scan's, else ask the device. */
+	name = cmd->has_device_name ? cmd->device_name :
+	    seen_name(d, (const uint8_t *)&cmd->address);
+	if (name != NULL) {
+		start_pairing(d, c, cmd->id, &cmd->address, name,
+		    cmd->has_pin ? cmd->pin : NULL);
+		return;
+	}
+
+	memset(&d->pair_naming, 0, sizeof(d->pair_naming));
+	d->pair_naming.active = 1;
+	d->pair_naming.client = c;
+	d->pair_naming.id = cmd->id;
+	bdaddr_copy(&d->pair_naming.address, &cmd->address);
+	if (cmd->has_pin) {
+		d->pair_naming.has_pin = 1;
+		(void)strlcpy(d->pair_naming.pin, cmd->pin,
+		    sizeof(d->pair_naming.pin));
+	}
+	ask_next_name(d);
+}
+
+/* A6 from step 1. name may be NULL, which falls back to the address (A7.4). */
+static void
+start_pairing(struct daemon *d, struct client *c, int id,
+    const bdaddr_t *address, const char *name, const char *pin)
+{
+	struct pair_ops		 ops = pair_ops_for(d);
+	struct pair_report	 report;
+	enum pair_result	 r;
+
+	r = pairing_begin(&d->paths, &ops, (const uint8_t *)address, name, pin,
+	    &d->pairing.state, &report);
 
 	switch (r) {
 	case PAIR_NO_HCSECD:
-		reply(d, c, proto_error(cmd->id, "hcsecd_unavailable",
+		reply(d, c, proto_error(id, "hcsecd_unavailable",
 		    report.detail));
 		return;
 	case PAIR_REFUSED:
-		reply(d, c, proto_error(cmd->id, "not_permitted",
-		    report.detail));
+		reply(d, c, proto_error(id, "not_permitted", report.detail));
 		return;
 	case PAIR_ERROR:
-		reply(d, c, proto_error(cmd->id, "hcsecd_config_error",
+		reply(d, c, proto_error(id, "hcsecd_config_error",
 		    report.detail[0] != '\0' ? report.detail : NULL));
 		return;
 	case PAIR_PARKED:
 		break;
 	default:
-		reply(d, c, proto_error(cmd->id, "io_error", NULL));
+		reply(d, c, proto_error(id, "io_error", NULL));
 		return;
 	}
 
 	d->pairing.client = c;
-	d->pairing.id = cmd->id;
+	d->pairing.id = id;
 	d->pairing.deadline = now_mono() + PAIRING_TIMEOUT_SEC;
-	if (cmd->has_device_name)
-		(void)strlcpy(d->pairing.name, cmd->device_name,
-		    sizeof(d->pairing.name));
+	if (name != NULL)
+		(void)strlcpy(d->pairing.name, name, sizeof(d->pairing.name));
 	else
 		d->pairing.name[0] = '\0';
-	d->pairing.type = seen_type(d, (const uint8_t *)&cmd->address);
+	d->pairing.type = seen_type(d, (const uint8_t *)address);
 	if (d->pairing.type == NULL)
 		d->pairing.type = btmgr_type_name(BTMGR_TYPE_UNKNOWN);
 
 	/* Step 5. A6.1: only now, with the block on disk and hcsecd reloaded. */
-	if (btmgr_connect_start(d->last.adapter.node, &cmd->address) < 0) {
+	if (btmgr_connect_start(d->last.adapter.node, address) < 0) {
 		int	 saved = errno;
 
 		/* B3.2 allows one reply, and abandon_pairing sends its own. */
 		d->pairing.client = NULL;
 		abandon_pairing(d, "io_error",
 		    "could not start the connection");
-		reply(d, c, proto_error(cmd->id, "io_error", strerror(saved)));
+		reply(d, c, proto_error(id, "io_error", strerror(saved)));
 		return;
 	}
 
 	/* The reply comes from finish_pairing() when the key arrives. */
 	syslog(LOG_INFO, "pairing started by uid %d", (int)c->uid);
+}
+
+/* The name request in flight will not answer: move on without its name. */
+static void
+naming_failed(struct daemon *d)
+{
+
+	d->naming_until = 0;
+	if (d->pair_naming.active && memcmp(&d->pair_naming.address,
+	    d->naming_address, BTMGR_ADDRESS_LEN) == 0)
+		finish_pair_naming(d, NULL);
+	else
+		ask_next_name(d);
+}
+
+/* The name request for a waiting pair answered or timed out. */
+static void
+finish_pair_naming(struct daemon *d, const char *name)
+{
+	struct pair_naming	 waiting = d->pair_naming;
+
+	memset(&d->pair_naming, 0, sizeof(d->pair_naming));
+	if (!client_alive(d, waiting.client))
+		return;
+
+	start_pairing(d, waiting.client, waiting.id, &waiting.address, name,
+	    waiting.has_pin ? waiting.pin : NULL);
 }
 
 /* A request outlived its deadline without a completion. */
@@ -900,7 +1007,7 @@ do_set_power(struct daemon *d, struct client *c, const struct proto_cmd *cmd)
 		reply(d, c, proto_ok(cmd->id));
 		return;
 	}
-	if (d->pairing.state.active) {
+	if (d->pairing.state.active || d->pair_naming.active) {
 		reply(d, c, proto_error(cmd->id, "busy",
 		    "a pairing is in progress"));
 		return;
@@ -1112,27 +1219,133 @@ load_store(struct daemon *d)
 
 /* Full, it overwrites the oldest entry. */
 static void
-remember_seen(struct daemon *d, const bdaddr_t *address,
-    const uint8_t *device_class)
+remember_seen(struct daemon *d, const struct listen_report *r)
+{
+	struct seen_device	*entry = NULL;
+	int			 i;
+
+	for (i = 0; i < d->seen_count; i++)
+		if (memcmp(d->seen[i].address, &r->address, BTMGR_ADDRESS_LEN) == 0)
+			entry = &d->seen[i];
+
+	if (entry == NULL) {
+		entry = &d->seen[d->seen_next];
+		d->seen_next = (d->seen_next + 1) % SEEN_MAX;
+		if (d->seen_count < SEEN_MAX)
+			d->seen_count++;
+		memset(entry, 0, sizeof(*entry));
+		memcpy(entry->address, &r->address, BTMGR_ADDRESS_LEN);
+	} else if (entry->name[0] == '\0') {
+		/* Seen again with no name yet: worth another try. */
+		entry->name_asked = 0;
+	}
+
+	memcpy(entry->device_class, r->device_class, NG_HCI_CLASS_SIZE);
+	entry->page_scan_rep_mode = r->page_scan_rep_mode;
+	entry->page_scan_mode = r->page_scan_mode;
+	/* Bit 15 tells the controller the offset is valid. */
+	entry->clock_offset = r->clock_offset | 0x8000;
+}
+
+/* NULL for a device no scan has named. */
+static const char *
+seen_name(const struct daemon *d, const uint8_t *address)
+{
+	int	i;
+
+	for (i = 0; i < d->seen_count; i++)
+		if (memcmp(d->seen[i].address, address, BTMGR_ADDRESS_LEN) == 0 &&
+		    d->seen[i].name[0] != '\0')
+			return (d->seen[i].name);
+
+	return (NULL);
+}
+
+/*
+ * B7.3. One request at a time; the answer or the tick asks for the next. A
+ * waiting pair goes first, even during a scan.
+ */
+static void
+ask_next_name(struct daemon *d)
 {
 	struct seen_device	*entry;
 	int			 i;
 
-	for (i = 0; i < d->seen_count; i++) {
-		if (memcmp(d->seen[i].address, address, BTMGR_ADDRESS_LEN) == 0) {
-			memcpy(d->seen[i].device_class, device_class,
-			    NG_HCI_CLASS_SIZE);
-			return;
+	if (d->naming_until != 0)
+		return;
+
+	if (d->pair_naming.active && !d->pair_naming.asked) {
+		d->pair_naming.asked = 1;
+		memcpy(d->naming_address, &d->pair_naming.address,
+		    BTMGR_ADDRESS_LEN);
+		d->naming_until = now_mono() + NAME_TIMEOUT_SEC;
+		/* Expired at once, so the tick finishes it, outside this call chain. */
+		if (btmgr_remote_name_start(d->last.adapter.node,
+		    &d->pair_naming.address, NG_HCI_SCAN_REP_MODE0,
+		    NG_HCI_MANDATORY_PAGE_SCAN_MODE, 0) < 0) {
+			syslog(LOG_INFO, "remote name request: %m");
+			d->naming_until = now_mono();
 		}
+		return;
 	}
 
-	entry = &d->seen[d->seen_next];
-	d->seen_next = (d->seen_next + 1) % SEEN_MAX;
-	if (d->seen_count < SEEN_MAX)
-		d->seen_count++;
+	if (!d->last.powered || d->scanning || d->pairing.state.active)
+		return;
 
-	memcpy(entry->address, address, BTMGR_ADDRESS_LEN);
-	memcpy(entry->device_class, device_class, NG_HCI_CLASS_SIZE);
+	for (i = 0; i < d->seen_count; i++) {
+		entry = &d->seen[i];
+		if (entry->name_asked)
+			continue;
+		entry->name_asked = 1;
+		if (btmgr_remote_name_start(d->last.adapter.node,
+		    (const bdaddr_t *)entry->address, entry->page_scan_rep_mode,
+		    entry->page_scan_mode, entry->clock_offset) < 0) {
+			syslog(LOG_INFO, "remote name request: %m");
+			continue;
+		}
+		memcpy(d->naming_address, entry->address, BTMGR_ADDRESS_LEN);
+		d->naming_until = now_mono() + NAME_TIMEOUT_SEC;
+		return;
+	}
+}
+
+static void
+apply_remote_name(struct daemon *d, const struct listen_report *r)
+{
+	struct seen_device	*entry = NULL;
+	char			 name[BTMGR_NAME_SIZE];
+	char			*line;
+	int			 i, resolved;
+
+	if (d->naming_until == 0 ||
+	    memcmp(d->naming_address, &r->address, BTMGR_ADDRESS_LEN) != 0)
+		return;
+	d->naming_until = 0;
+
+	resolved = r->status == 0 && r->name[0] != '\0' &&
+	    btmgr_sanitise_utf8(r->name, name, sizeof(name)) == 0;
+
+	/* Whoever sent it, an answer for the waiting pair's device is its name. */
+	if (d->pair_naming.active &&
+	    bdaddr_same(&d->pair_naming.address, &r->address)) {
+		finish_pair_naming(d, resolved ? name : NULL);
+		return;
+	}
+
+	for (i = 0; i < d->seen_count; i++)
+		if (memcmp(d->seen[i].address, &r->address, BTMGR_ADDRESS_LEN) == 0)
+			entry = &d->seen[i];
+
+	if (entry != NULL && resolved) {
+		(void)strlcpy(entry->name, name, sizeof(entry->name));
+		line = proto_device_found_event(&r->address, entry->device_class,
+		    btmgr_type_name(btmgr_class_type(entry->device_class)),
+		    entry->name);
+		broadcast(d, line);
+		free(line);
+	}
+
+	ask_next_name(d);
 }
 
 /* NULL for a device none of our scans has seen. */
@@ -1206,6 +1419,7 @@ finish_scan_stop(struct daemon *d, int status)
 		d->scanning = 0;
 		d->scan_until = 0;
 		d->dirty = 1;
+		ask_next_name(d);
 	}
 
 	if (c == NULL)
@@ -1280,13 +1494,18 @@ handle_line(struct daemon *d, struct client *c, const char *line, size_t len)
 		return;
 	}
 
-	if (!d->last.powered) {
+	if (!d->last.adapter_present) {
 		reply(d, c, proto_error(cmd.id, "no_adapter", NULL));
+		return;
+	}
+	if (!d->last.powered) {
+		reply(d, c, proto_error(cmd.id, "powered_off", NULL));
 		return;
 	}
 
 	/* SPEC.md B4.7. A reload now would drop the in-flight pairing. */
-	if (d->pairing.state.active && blocked_while_pairing(cmd.name)) {
+	if ((d->pairing.state.active || d->pair_naming.active) &&
+	    blocked_while_pairing(cmd.name)) {
 		reply(d, c, proto_error(cmd.id, "busy",
 		    "a pairing is in progress"));
 		return;

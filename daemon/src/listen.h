@@ -33,6 +33,7 @@ enum listen_event {
 	LISTEN_LINK_KEY,
 	LISTEN_INQUIRY_RESULT,
 	LISTEN_INQUIRY_COMPLETE,
+	LISTEN_REMOTE_NAME,
 	LISTEN_COMMAND_STATUS,
 	LISTEN_COMMAND_COMPLETE
 };
@@ -50,6 +51,9 @@ struct listen_report {
 	uint16_t		handle;
 	uint16_t		opcode;
 	uint8_t			device_class[NG_HCI_CLASS_SIZE];
+	uint8_t			page_scan_rep_mode;	/* inquiry results */
+	uint8_t			page_scan_mode;
+	uint16_t		clock_offset;
 	uint8_t			scan_enable;
 	char			name[NG_HCI_UNIT_NAME_SIZE + 1];
 };
