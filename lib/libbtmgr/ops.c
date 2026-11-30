@@ -84,12 +84,10 @@ btmgr_connect_start(const char *node, const bdaddr_t *address)
 	return (0);
 }
 
-/*
- * Ask a remote device for its name. Fire and forget like connect: the name
- * arrives later as Remote_Name_Request_Complete on the listener.
- */
+/* Fire and forget, like connect. clock_offset 0 means unknown. */
 int
-btmgr_remote_name_start(const char *node, const bdaddr_t *address)
+btmgr_remote_name_start(const char *node, const bdaddr_t *address,
+    uint8_t page_scan_rep_mode, uint8_t page_scan_mode, uint16_t clock_offset)
 {
 	ng_hci_remote_name_req_cp	request;
 	int				socket_fd, saved;
@@ -101,9 +99,9 @@ btmgr_remote_name_start(const char *node, const bdaddr_t *address)
 
 	memset(&request, 0, sizeof(request));
 	bdaddr_copy(&request.bdaddr, address);
-	request.page_scan_rep_mode = NG_HCI_SCAN_REP_MODE0;
-	request.page_scan_mode = NG_HCI_MANDATORY_PAGE_SCAN_MODE;
-	request.clock_offset = 0;
+	request.page_scan_rep_mode = page_scan_rep_mode;
+	request.page_scan_mode = page_scan_mode;
+	request.clock_offset = htole16(clock_offset);
 
 	socket_fd = bt_devopen(node);
 	if (socket_fd < 0)

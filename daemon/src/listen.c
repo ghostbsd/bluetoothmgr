@@ -285,6 +285,9 @@ listen_drain(int fd, void (*cb)(const struct listen_report *, void *),
 				bdaddr_copy(&rep.address, &response[i].bdaddr);
 				memcpy(rep.device_class, response[i].uclass,
 				    sizeof(rep.device_class));
+				rep.page_scan_rep_mode = response[i].page_scan_rep_mode;
+				rep.page_scan_mode = response[i].page_scan_mode;
+				rep.clock_offset = le16toh(response[i].clock_offset);
 
 				if (cb != NULL)
 					cb(&rep, arg);

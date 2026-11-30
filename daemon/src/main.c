@@ -107,6 +107,9 @@ struct seen_device {
 	uint8_t		device_class[NG_HCI_CLASS_SIZE];
 	char		name[BTMGR_NAME_SIZE];	/* empty until B7.3 resolves it */
 	int		name_asked;
+	uint8_t		page_scan_rep_mode;
+	uint8_t		page_scan_mode;
+	uint16_t	clock_offset;
 };
 
 /* A pair request with no name, waiting for Remote_Name_Request before A6. */
@@ -211,8 +214,7 @@ static void	expire_power_change(struct daemon *d);
 static int	power_change_running(const struct daemon *d);
 static void	apply_detail(struct daemon *d, const struct listen_report *r);
 static void	load_store(struct daemon *d);
-static void	remember_seen(struct daemon *d, const bdaddr_t *address,
-		    const uint8_t *device_class);
+static void	remember_seen(struct daemon *d, const struct listen_report *r);
 static const char *seen_type(const struct daemon *d, const uint8_t *address);
 static const char *seen_name(const struct daemon *d, const uint8_t *address);
 static void	ask_next_name(struct daemon *d);
@@ -720,7 +722,7 @@ on_completion(const struct listen_report *r, void *arg)
 
 		if (!d->scanning)
 			return;
-		remember_seen(d, &r->address, r->device_class);
+		remember_seen(d, r);
 
 		line = proto_device_found_event(&r->address, r->device_class,
 		    btmgr_type_name(btmgr_class_type(r->device_class)),
@@ -1217,31 +1219,32 @@ load_store(struct daemon *d)
 
 /* Full, it overwrites the oldest entry. */
 static void
-remember_seen(struct daemon *d, const bdaddr_t *address,
-    const uint8_t *device_class)
+remember_seen(struct daemon *d, const struct listen_report *r)
 {
-	struct seen_device	*entry;
+	struct seen_device	*entry = NULL;
 	int			 i;
 
-	for (i = 0; i < d->seen_count; i++) {
-		if (memcmp(d->seen[i].address, address, BTMGR_ADDRESS_LEN) == 0) {
-			memcpy(d->seen[i].device_class, device_class,
-			    NG_HCI_CLASS_SIZE);
-			/* Seen again with no name yet: worth another try. */
-			if (d->seen[i].name[0] == '\0')
-				d->seen[i].name_asked = 0;
-			return;
-		}
+	for (i = 0; i < d->seen_count; i++)
+		if (memcmp(d->seen[i].address, &r->address, BTMGR_ADDRESS_LEN) == 0)
+			entry = &d->seen[i];
+
+	if (entry == NULL) {
+		entry = &d->seen[d->seen_next];
+		d->seen_next = (d->seen_next + 1) % SEEN_MAX;
+		if (d->seen_count < SEEN_MAX)
+			d->seen_count++;
+		memset(entry, 0, sizeof(*entry));
+		memcpy(entry->address, &r->address, BTMGR_ADDRESS_LEN);
+	} else if (entry->name[0] == '\0') {
+		/* Seen again with no name yet: worth another try. */
+		entry->name_asked = 0;
 	}
 
-	entry = &d->seen[d->seen_next];
-	d->seen_next = (d->seen_next + 1) % SEEN_MAX;
-	if (d->seen_count < SEEN_MAX)
-		d->seen_count++;
-
-	memset(entry, 0, sizeof(*entry));
-	memcpy(entry->address, address, BTMGR_ADDRESS_LEN);
-	memcpy(entry->device_class, device_class, NG_HCI_CLASS_SIZE);
+	memcpy(entry->device_class, r->device_class, NG_HCI_CLASS_SIZE);
+	entry->page_scan_rep_mode = r->page_scan_rep_mode;
+	entry->page_scan_mode = r->page_scan_mode;
+	/* Bit 15 tells the controller the offset is valid. */
+	entry->clock_offset = r->clock_offset | 0x8000;
 }
 
 /* NULL for a device no scan has named. */
@@ -1278,7 +1281,8 @@ ask_next_name(struct daemon *d)
 		d->naming_until = now_mono() + NAME_TIMEOUT_SEC;
 		/* Expired at once, so the tick finishes it, outside this call chain. */
 		if (btmgr_remote_name_start(d->last.adapter.node,
-		    &d->pair_naming.address) < 0) {
+		    &d->pair_naming.address, NG_HCI_SCAN_REP_MODE0,
+		    NG_HCI_MANDATORY_PAGE_SCAN_MODE, 0) < 0) {
 			syslog(LOG_INFO, "remote name request: %m");
 			d->naming_until = now_mono();
 		}
@@ -1294,7 +1298,8 @@ ask_next_name(struct daemon *d)
 			continue;
 		entry->name_asked = 1;
 		if (btmgr_remote_name_start(d->last.adapter.node,
-		    (const bdaddr_t *)entry->address) < 0) {
+		    (const bdaddr_t *)entry->address, entry->page_scan_rep_mode,
+		    entry->page_scan_mode, entry->clock_offset) < 0) {
 			syslog(LOG_INFO, "remote name request: %m");
 			continue;
 		}
