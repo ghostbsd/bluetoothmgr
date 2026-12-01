@@ -468,6 +468,7 @@ test_edit_survives_abort(const char *scratch)
 	struct pair_report	 report;
 	struct fake		 fake = { 0, 0, 1 };
 	struct pair_ops		 ops = { fake_reload, fake_running, &fake };
+	char			*hosts_parked, *secd_parked;
 	char			*hosts_after, *secd_after;
 
 	printf("\nA0.4 an admin's edit during pairing survives the rollback\n");
@@ -479,13 +480,13 @@ test_edit_survives_abort(const char *scratch)
 
 	ok(pairing_begin(&paths, &ops, speaker_address, "Soundbar X900", "0000",
 	    &state, &report) == PAIR_PARKED, "a pairing is parked");
-	hosts_after = slurp(paths.hosts);
-	secd_after = slurp(paths.hcsecd);
-	ok(hosts_after != NULL && strstr(hosts_after, "\tSoundbar_X9\n") != NULL &&
-	    secd_after != NULL && strstr(secd_after, "aa:bb:cc:11:22:02") != NULL,
+	hosts_parked = slurp(paths.hosts);
+	secd_parked = slurp(paths.hcsecd);
+	ok(hosts_parked != NULL && strstr(hosts_parked, "\tSoundbar_X9\n") != NULL &&
+	    secd_parked != NULL && strstr(secd_parked, "aa:bb:cc:11:22:02") != NULL,
 	    "with its alias and block written");
-	free(hosts_after);
-	free(secd_after);
+	free(hosts_parked);
+	free(secd_parked);
 	ok(append_text(&paths, paths.hosts, BTMGR_MODE_HOSTS,
 	    "0a:bb:cc:11:22:05    tablet\n") == 0 &&
 	    append_text(&paths, paths.hcsecd, BTMGR_MODE_HCSECD,
@@ -520,7 +521,7 @@ test_marker_removed(const char *scratch)
 	struct fake		 fake = { 0, 0, 1 };
 	struct pair_ops		 ops = { fake_reload, fake_running, &fake };
 	char			 err[SAFEFILE_ERRLEN];
-	char			*text, *marker;
+	char			*edited, *marker, *secd_after;
 
 	printf("\nA0.4 a block that lost its marker is not rolled back\n");
 
@@ -533,22 +534,22 @@ test_marker_removed(const char *scratch)
 	    &state, &report) == PAIR_PARKED, "a pairing is parked");
 
 	/* Overwrite the marker line with a comment of the same length. */
-	text = slurp(paths.hcsecd);
-	marker = text == NULL ? NULL : strstr(text, HCSECD_MARKER);
+	edited = slurp(paths.hcsecd);
+	marker = edited == NULL ? NULL : strstr(edited, HCSECD_MARKER);
 	if (marker != NULL)
 		memset(marker + 1, 'x', strlen(HCSECD_MARKER) - 1);
 	ok(marker != NULL && safefile_write(&paths.sf, paths.hcsecd,
-	    BTMGR_MODE_HCSECD, text, strlen(text), err, sizeof(err)) !=
+	    BTMGR_MODE_HCSECD, edited, strlen(edited), err, sizeof(err)) !=
 	    SAFEFILE_ERROR, "the admin removes our marker");
-	free(text);
+	free(edited);
 
 	ok(pairing_abort(&paths, &ops, &state, &report) == PAIR_ERROR,
 	    "abort reports the rollback as failed");
 	ok(report.rolled_back == 0, "and not as rolled back");
-	text = slurp(paths.hcsecd);
-	ok(text != NULL && strstr(text, "aa:bb:cc:11:22:02") != NULL,
+	secd_after = slurp(paths.hcsecd);
+	ok(secd_after != NULL && strstr(secd_after, "aa:bb:cc:11:22:02") != NULL,
 	    "and the block stays");
-	free(text);
+	free(secd_after);
 }
 
 /* Re-pairing a device we already manage is an update, not an append. */
