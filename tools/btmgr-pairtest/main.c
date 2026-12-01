@@ -436,6 +436,72 @@ test_abort(const char *scratch)
 	    &report) == PAIR_ERROR, "and so is completing afterwards");
 }
 
+/* An admin's edit to a config file, written in place like the daemon does. */
+static int
+append_text(const struct btmgr_paths *paths, const char *path, mode_t mode,
+    const char *extra)
+{
+	char	 err[SAFEFILE_ERRLEN];
+	char	*before, *after;
+	int	 rc;
+
+	before = slurp(path);
+	if (before == NULL || asprintf(&after, "%s%s", before, extra) < 0) {
+		free(before);
+		return (-1);
+	}
+	rc = safefile_write(&paths->sf, path, mode, after, strlen(after), err,
+	    sizeof(err)) == SAFEFILE_ERROR ? -1 : 0;
+	free(before);
+	free(after);
+
+	return (rc);
+}
+
+/* A0.4: an edit made while the pairing waits survives its rollback. */
+static void
+test_edit_survives_abort(const char *scratch)
+{
+	struct btmgr_paths	 paths;
+	struct pair_state	 state;
+	struct pair_report	 report;
+	struct fake		 fake = { 0, 0, 1 };
+	struct pair_ops		 ops = { fake_reload, fake_running, &fake };
+	char			*hosts_after, *secd_after;
+
+	printf("\nA0.4 an admin's edit during pairing survives the rollback\n");
+
+	if (seed(scratch, "editabort", &paths) != 0) {
+		ok(0, "could not seed the sandbox");
+		return;
+	}
+
+	ok(pairing_begin(&paths, &ops, speaker_address, "Soundbar X900", "0000",
+	    &state, &report) == PAIR_PARKED, "a pairing is parked");
+	ok(append_text(&paths, paths.hosts, BTMGR_MODE_HOSTS,
+	    "0a:bb:cc:11:22:05    tablet\n") == 0 &&
+	    append_text(&paths, paths.hcsecd, BTMGR_MODE_HCSECD,
+	    "# added by the admin\n") == 0, "the admin edits both files");
+
+	ok(pairing_abort(&paths, &ops, &state, &report) == PAIR_DONE,
+	    "abort succeeds");
+
+	hosts_after = slurp(paths.hosts);
+	secd_after = slurp(paths.hcsecd);
+	ok(hosts_after != NULL &&
+	    strstr(hosts_after, "0a:bb:cc:11:22:05    tablet\n") != NULL,
+	    "the admin's hosts line is still there");
+	ok(hosts_after != NULL && strstr(hosts_after, "Soundbar_X9") == NULL,
+	    "and the pairing's alias is gone");
+	ok(secd_after != NULL &&
+	    strstr(secd_after, "# added by the admin\n") != NULL,
+	    "the admin's hcsecd.conf line is still there");
+	ok(secd_after != NULL && strstr(secd_after, "aa:bb:cc:11:22:02") == NULL,
+	    "and the pairing's block is gone");
+	free(hosts_after);
+	free(secd_after);
+}
+
 /* Re-pairing a device we already manage is an update, not an append. */
 static void
 test_repair(const char *scratch)
@@ -445,7 +511,7 @@ test_repair(const char *scratch)
 	struct pair_report	 report;
 	struct fake		 fake = { 0, 0, 1 };
 	struct pair_ops		 ops = { fake_reload, fake_running, &fake };
-	char			*first, *second, *rolled;
+	char			*second, *rolled;
 
 	printf("\nre-pairing a device we already manage\n");
 
@@ -458,9 +524,8 @@ test_repair(const char *scratch)
 	    &state, &report) == PAIR_PARKED, "the first pairing parks");
 	ok(pairing_complete(&paths, &ops, &state, "Soundbar X900", "speaker",
 	    1000, &report) == PAIR_DONE, "and completes");
-	first = slurp(paths.hcsecd);
 
-	/* Now pair again, and abort. Rollback must restore the FIRST state. */
+	/* Now pair again, and abort. The block existed before, so it stays. */
 	ok(pairing_begin(&paths, &ops, speaker_address, "Soundbar X900", "9999",
 	    &state, &report) == PAIR_PARKED, "a second pairing parks");
 	second = slurp(paths.hcsecd);
@@ -470,11 +535,11 @@ test_repair(const char *scratch)
 	ok(pairing_abort(&paths, &ops, &state, &report) == PAIR_DONE,
 	    "aborting it succeeds");
 	rolled = slurp(paths.hcsecd);
-	eq(rolled, first,
-	    "and restores the block as it was, not by deleting it");
-	ok(strstr(rolled, "\"0000\"") != NULL, "so the original PIN is back");
+	ok(strstr(rolled, "aa:bb:cc:11:22:02") != NULL,
+	    "and keeps the block the device already had");
+	ok(strstr(rolled, "\"9999\"") != NULL,
+	    "with the PIN the second pairing wrote");
 	free(rolled);
-	free(first);
 }
 
 static void
@@ -616,6 +681,7 @@ main(int argc, char *argv[])
 	test_no_hcsecd(scratch);
 	test_default_entry(scratch);
 	test_abort(scratch);
+	test_edit_survives_abort(scratch);
 	test_repair(scratch);
 	test_store_load(scratch);
 	test_flush_warning_kept(scratch);

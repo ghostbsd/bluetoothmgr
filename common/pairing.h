@@ -74,10 +74,9 @@ struct pair_report {
 };
 
 /*
- * The parked pairing. Holds the pre-change text of both config files, because
- * rollback has to restore them and removing what we added is only the inverse
- * in the append case: re-pairing a device we already manage is an update, and
- * inverting that would need the previous value.
+ * The parked pairing. Rollback removes only the records this pairing added,
+ * so an admin's edit made meanwhile survives (A0.4). A record the device
+ * already had is kept as it is.
  *
  * One at a time is deliberate. A6.2 forbids a reload during a pairing, so a
  * second concurrent pairing could not have its step 4 anyway.
@@ -85,8 +84,8 @@ struct pair_report {
 struct pair_state {
 	uint8_t	 address[BTMGR_ADDRESS_LEN];
 	char	 alias[BTMGR_ALIAS_BUFSZ];
-	char	*hosts_before;		/* NULL when the file was absent */
-	char	*hcsecd_before;
+	int	 hosts_added;
+	int	 hcsecd_added;
 	int	 active;
 };
 

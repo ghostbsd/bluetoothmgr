@@ -36,8 +36,8 @@ static void	 set_detail(struct pair_report *report, const char *fmt, ...)
 		     __printflike(2, 3);
 static int	 write_text(const struct btmgr_paths *paths, const char *path,
 		     mode_t mode, const char *text, struct pair_report *report);
-static int	 restore(const struct btmgr_paths *paths, const char *path,
-		     mode_t mode, const char *before);
+static int	 undo_pairing(const struct btmgr_paths *paths,
+		     const struct pair_state *state);
 
 /* Append one step to the trace, so ordering is assertable. */
 static void
@@ -88,23 +88,52 @@ write_text(const struct btmgr_paths *paths, const char *path, mode_t mode,
 	return (0);
 }
 
-/*
- * Put a file back to the bytes it had before. A file that did not exist cannot
- * be un-created by safefile_write(), so this writes it empty; the generators
- * both treat an empty file the same as an absent one.
- */
+/* A6.4, hcsecd.conf first. Reads the files as they are now, so edits survive. */
 static int
-restore(const struct btmgr_paths *paths, const char *path, mode_t mode,
-    const char *before)
+undo_pairing(const struct btmgr_paths *paths, const struct pair_state *state)
 {
-	char	 err[SAFEFILE_ERRLEN];
+	struct hcsecd_db	*secd = NULL;
+	struct hosts_db		*hosts = NULL;
+	char			*text = NULL;
+	int			 rc = -1;
 
-	if (safefile_write(&paths->sf, path, mode, before == NULL ? "" : before,
-	    before == NULL ? 0 : strlen(before), err, sizeof(err)) ==
-	    SAFEFILE_ERROR)
-		return (-1);
+	if (state->hcsecd_added) {
+		text = safefile_read(paths->hcsecd, NULL);
+		secd = hcsecd_parse(text);
+		free(text);
+		text = NULL;
+		if (secd == NULL ||
+		    hcsecd_remove(secd, state->address, 0) == HCSECD_ERROR)
+			goto out;
+		text = hcsecd_emit(secd, NULL);
+		if (text == NULL || write_text(paths, paths->hcsecd,
+		    BTMGR_MODE_HCSECD, text, NULL) != 0)
+			goto out;
+		free(text);
+		text = NULL;
+	}
 
-	return (0);
+	if (state->hosts_added) {
+		text = safefile_read(paths->hosts, NULL);
+		hosts = hosts_parse(text);
+		free(text);
+		text = NULL;
+		if (hosts == NULL ||
+		    hosts_remove(hosts, state->address, 0) == HOSTS_ERROR)
+			goto out;
+		text = hosts_emit(hosts, NULL);
+		if (text == NULL || write_text(paths, paths->hosts,
+		    BTMGR_MODE_HOSTS, text, NULL) != 0)
+			goto out;
+	}
+
+	rc = 0;
+out:
+	free(text);
+	hcsecd_free(secd);
+	hosts_free(hosts);
+
+	return (rc);
 }
 
 void
@@ -114,8 +143,6 @@ pairing_state_free(struct pair_state *state)
 	if (state == NULL)
 		return;
 
-	free(state->hosts_before);
-	free(state->hcsecd_before);
 	memset(state, 0, sizeof(*state));
 }
 
@@ -153,17 +180,24 @@ pairing_begin(const struct btmgr_paths *paths, const struct pair_ops *ops,
 		return (PAIR_ERROR);
 	}
 
-	/* Read both files first, so rollback has something to restore to. */
-	state->hosts_before = safefile_read(paths->hosts, NULL);
-	state->hcsecd_before = safefile_read(paths->hcsecd, NULL);
 	memcpy(state->address, address, BTMGR_ADDRESS_LEN);
 
-	hosts = hosts_parse(state->hosts_before);
-	secd = hcsecd_parse(state->hcsecd_before);
+	hosts_text = safefile_read(paths->hosts, NULL);
+	hosts = hosts_parse(hosts_text);
+	free(hosts_text);
+	hosts_text = NULL;
+	secd_text = safefile_read(paths->hcsecd, NULL);
+	secd = hcsecd_parse(secd_text);
+	free(secd_text);
+	secd_text = NULL;
 	if (hosts == NULL || secd == NULL) {
 		set_detail(report, "out of memory parsing the config files");
 		goto out;
 	}
+
+	/* Rollback removes only what is new; a record already there stays. */
+	state->hosts_added = hosts_alias_for(hosts, address) == NULL;
+	state->hcsecd_added = !hcsecd_has_block(secd, address);
 
 	/* Step 1. A2 alias, unique against everything already in the file. */
 	if (hosts_alloc_alias(hosts, name, address, alias, sizeof(alias)) != 0) {
@@ -229,11 +263,7 @@ pairing_begin(const struct btmgr_paths *paths, const struct pair_ops *ops,
 	goto out;
 
 rollback:
-	/* A6.4. Both files, in case we got as far as the second one. */
-	if (restore(paths, paths->hcsecd, BTMGR_MODE_HCSECD,
-	    state->hcsecd_before) == 0 &&
-	    restore(paths, paths->hosts, BTMGR_MODE_HOSTS,
-	    state->hosts_before) == 0) {
+	if (undo_pairing(paths, state) == 0) {
 		if (report != NULL)
 			report->rolled_back = 1;
 		trace_step(report, "rollback");
@@ -329,11 +359,7 @@ pairing_abort(const struct btmgr_paths *paths, const struct pair_ops *ops,
 
 	trace_step(report, "abort");
 
-	/* A6.4, and in this order so hcsecd.conf stops being honoured first. */
-	ok = restore(paths, paths->hcsecd, BTMGR_MODE_HCSECD,
-	    state->hcsecd_before) == 0 &&
-	    restore(paths, paths->hosts, BTMGR_MODE_HOSTS,
-	    state->hosts_before) == 0;
+	ok = undo_pairing(paths, state) == 0;
 
 	if (ok) {
 		if (report != NULL)
