@@ -17,8 +17,7 @@
  *	6-7  pairing_complete()   called when Link_Key_Notification arrives
  *
  * pairing_abort() is the other exit, for a reload failure (A6.3) or a key that
- * never arrives. It restores both config files to the bytes they had before
- * pairing_begin() touched them (A6.4).
+ * never arrives. It removes the records pairing_begin() added (A6.4).
  *
  * A6.2 says no reload may happen between steps 5 and 6. That is not enforced by
  * omitting a call here: the caller must refuse to service any other config
@@ -123,8 +122,8 @@ enum pair_result pairing_complete(const struct btmgr_paths *paths,
 	    struct pair_report *report);
 
 /*
- * A6.4. Restore both config files to their pre-begin bytes and reload, so
- * hcsecd stops honouring a block we are abandoning. Releases state.
+ * A6.4. Remove the records pairing_begin() added and reload, so hcsecd stops
+ * honouring a block we are abandoning. Releases state.
  */
 enum pair_result pairing_abort(const struct btmgr_paths *paths,
 	    const struct pair_ops *ops, struct pair_state *state,

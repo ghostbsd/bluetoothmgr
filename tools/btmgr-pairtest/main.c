@@ -28,6 +28,7 @@
 #include <unistd.h>
 
 #include "btaddr.h"
+#include "hcsecd.h"
 #include "pairing.h"
 #include "paths.h"
 #include "safefile.h"
@@ -478,6 +479,13 @@ test_edit_survives_abort(const char *scratch)
 
 	ok(pairing_begin(&paths, &ops, speaker_address, "Soundbar X900", "0000",
 	    &state, &report) == PAIR_PARKED, "a pairing is parked");
+	hosts_after = slurp(paths.hosts);
+	secd_after = slurp(paths.hcsecd);
+	ok(hosts_after != NULL && strstr(hosts_after, "\tSoundbar_X9\n") != NULL &&
+	    secd_after != NULL && strstr(secd_after, "aa:bb:cc:11:22:02") != NULL,
+	    "with its alias and block written");
+	free(hosts_after);
+	free(secd_after);
 	ok(append_text(&paths, paths.hosts, BTMGR_MODE_HOSTS,
 	    "0a:bb:cc:11:22:05    tablet\n") == 0 &&
 	    append_text(&paths, paths.hcsecd, BTMGR_MODE_HCSECD,
@@ -500,6 +508,47 @@ test_edit_survives_abort(const char *scratch)
 	    "and the pairing's block is gone");
 	free(hosts_after);
 	free(secd_after);
+}
+
+/* A0.4: a block whose marker the admin removed is theirs, so rollback keeps it. */
+static void
+test_marker_removed(const char *scratch)
+{
+	struct btmgr_paths	 paths;
+	struct pair_state	 state;
+	struct pair_report	 report;
+	struct fake		 fake = { 0, 0, 1 };
+	struct pair_ops		 ops = { fake_reload, fake_running, &fake };
+	char			 err[SAFEFILE_ERRLEN];
+	char			*text, *marker;
+
+	printf("\nA0.4 a block that lost its marker is not rolled back\n");
+
+	if (seed(scratch, "markerless", &paths) != 0) {
+		ok(0, "could not seed the sandbox");
+		return;
+	}
+
+	ok(pairing_begin(&paths, &ops, speaker_address, "Soundbar X900", "0000",
+	    &state, &report) == PAIR_PARKED, "a pairing is parked");
+
+	/* Overwrite the marker line with a comment of the same length. */
+	text = slurp(paths.hcsecd);
+	marker = text == NULL ? NULL : strstr(text, HCSECD_MARKER);
+	if (marker != NULL)
+		memset(marker + 1, 'x', strlen(HCSECD_MARKER) - 1);
+	ok(marker != NULL && safefile_write(&paths.sf, paths.hcsecd,
+	    BTMGR_MODE_HCSECD, text, strlen(text), err, sizeof(err)) !=
+	    SAFEFILE_ERROR, "the admin removes our marker");
+	free(text);
+
+	ok(pairing_abort(&paths, &ops, &state, &report) == PAIR_ERROR,
+	    "abort reports the rollback as failed");
+	ok(report.rolled_back == 0, "and not as rolled back");
+	text = slurp(paths.hcsecd);
+	ok(text != NULL && strstr(text, "aa:bb:cc:11:22:02") != NULL,
+	    "and the block stays");
+	free(text);
 }
 
 /* Re-pairing a device we already manage is an update, not an append. */
@@ -682,6 +731,7 @@ main(int argc, char *argv[])
 	test_default_entry(scratch);
 	test_abort(scratch);
 	test_edit_survives_abort(scratch);
+	test_marker_removed(scratch);
 	test_repair(scratch);
 	test_store_load(scratch);
 	test_flush_warning_kept(scratch);

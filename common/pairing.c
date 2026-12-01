@@ -94,16 +94,24 @@ undo_pairing(const struct btmgr_paths *paths, const struct pair_state *state)
 {
 	struct hcsecd_db	*secd = NULL;
 	struct hosts_db		*hosts = NULL;
+	enum hcsecd_result	 secd_result;
+	enum hosts_result	 hosts_result;
 	char			*text = NULL;
 	int			 rc = -1;
 
+	/* An unreadable file would parse as empty and be written back empty. */
 	if (state->hcsecd_added) {
 		text = safefile_read(paths->hcsecd, NULL);
+		if (text == NULL)
+			goto out;
 		secd = hcsecd_parse(text);
 		free(text);
 		text = NULL;
-		if (secd == NULL ||
-		    hcsecd_remove(secd, state->address, 0) == HCSECD_ERROR)
+		if (secd == NULL)
+			goto out;
+		/* KEPT: someone moved our marker, so the block stays (A0.4). */
+		secd_result = hcsecd_remove(secd, state->address, 0);
+		if (secd_result == HCSECD_ERROR || secd_result == HCSECD_KEPT)
 			goto out;
 		text = hcsecd_emit(secd, NULL);
 		if (text == NULL || write_text(paths, paths->hcsecd,
@@ -115,11 +123,15 @@ undo_pairing(const struct btmgr_paths *paths, const struct pair_state *state)
 
 	if (state->hosts_added) {
 		text = safefile_read(paths->hosts, NULL);
+		if (text == NULL)
+			goto out;
 		hosts = hosts_parse(text);
 		free(text);
 		text = NULL;
-		if (hosts == NULL ||
-		    hosts_remove(hosts, state->address, 0) == HOSTS_ERROR)
+		if (hosts == NULL)
+			goto out;
+		hosts_result = hosts_remove(hosts, state->address, 0);
+		if (hosts_result == HOSTS_ERROR || hosts_result == HOSTS_KEPT)
 			goto out;
 		text = hosts_emit(hosts, NULL);
 		if (text == NULL || write_text(paths, paths->hosts,
