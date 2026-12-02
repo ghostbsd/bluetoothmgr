@@ -13,7 +13,7 @@
   in `pairing.c`, `pairing.h`, `hcsecd.c`, `session.c`, `listen.c` and the tests.
 - [x] Remove the `config_readable` field, which the daemon never set and the SPEC does not have.
 - [x] Close the rollback window: a pairing rollback can overwrite an admin's edit made during pairing.
-- [ ] Pairing a device hcsecd already has a key for never finishes: the link authenticates with the old key, no
+- [x] Pairing a device hcsecd already has a key for never finishes: the link authenticates with the old key, no
   `Link_Key_Notification` arrives, and the request ends in `timeout`.
 - [ ] Verify on hardware that `pair` without `name` uses the scan's name or asks the device, once `remove` exists.
 - [ ] Decide whether the daemon may ever create `/etc/bluetooth/hosts` and `hcsecd.conf`, which `safefile_write`

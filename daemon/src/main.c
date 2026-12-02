@@ -904,6 +904,9 @@ start_pairing(struct daemon *d, struct client *c, int id,
 	case PAIR_REFUSED:
 		reply(d, c, proto_error(id, "not_permitted", report.detail));
 		return;
+	case PAIR_ALREADY_PAIRED:
+		reply(d, c, proto_error(id, "already_paired", report.detail));
+		return;
 	case PAIR_ERROR:
 		reply(d, c, proto_error(id, "hcsecd_config_error",
 		    report.detail[0] != '\0' ? report.detail : NULL));
