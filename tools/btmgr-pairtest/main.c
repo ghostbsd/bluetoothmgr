@@ -571,10 +571,13 @@ test_already_paired(const char *scratch)
 		return;
 	}
 
+	ok(!pairing_is_paired(&paths, speaker_address),
+	    "a new device is not paired");
 	ok(pairing_begin(&paths, &ops, speaker_address, "Soundbar X900", "0000",
 	    &state, &report) == PAIR_PARKED, "the first pairing parks");
 	ok(pairing_complete(&paths, &ops, &state, "Soundbar X900", "speaker",
 	    1000, &report) == PAIR_DONE, "and completes");
+	ok(pairing_is_paired(&paths, speaker_address), "and now it is paired");
 	hosts_paired = slurp(paths.hosts);
 	secd_paired = slurp(paths.hcsecd);
 

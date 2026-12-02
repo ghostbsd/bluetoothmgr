@@ -146,6 +146,24 @@ out:
 	return (rc);
 }
 
+int
+pairing_is_paired(const struct btmgr_paths *paths, const uint8_t *address)
+{
+	struct hcsecd_db	*secd;
+	char			*text;
+	int			 paired;
+
+	text = safefile_read(paths->hcsecd, NULL);
+	secd = hcsecd_parse(text);
+	free(text);
+	if (secd == NULL)
+		return (0);
+	paired = hcsecd_has_block(secd, address);
+	hcsecd_free(secd);
+
+	return (paired);
+}
+
 void
 pairing_state_free(struct pair_state *state)
 {

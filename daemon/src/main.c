@@ -849,6 +849,13 @@ do_pair(struct daemon *d, struct client *c, const struct proto_cmd *cmd)
 		return;
 	}
 
+	/* A6.7 first: the most useful answer, and no name lookup for nothing. */
+	if (pairing_is_paired(&d->paths, (const uint8_t *)&cmd->address)) {
+		reply(d, c, proto_error(cmd->id, "already_paired",
+		    "the device is already paired; remove it first"));
+		return;
+	}
+
 	/*
 	 * Create_Connection on an open link produces no Connection_Complete at
 	 * all, so step 5 would wait out the whole timeout and then blame a

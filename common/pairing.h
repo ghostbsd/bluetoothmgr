@@ -129,6 +129,10 @@ enum pair_result pairing_abort(const struct btmgr_paths *paths,
 	    const struct pair_ops *ops, struct pair_state *state,
 	    struct pair_report *report);
 
+/* A6.7. Non-zero when the device has a block in hcsecd.conf. */
+int		 pairing_is_paired(const struct btmgr_paths *paths,
+		     const uint8_t *address);
+
 /* Release a state without touching any file, for a caller that is giving up. */
 void		 pairing_state_free(struct pair_state *state);
 
