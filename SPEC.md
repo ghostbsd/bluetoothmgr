@@ -286,7 +286,7 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 | `connect` | `address` | |
 | `disconnect` | `address` | |
 | `pair` | `address`, `pin`, `name` | Executes A6 in full |
-| `remove` | `address` | Drops the `hcsecd.conf` block and the store entry |
+| `remove` | `address` | Drops the `hcsecd.conf` block, the hosts alias and the store entry. A connected device is refused with `busy` |
 | `set_power` | `on` | See A8.5 |
 | `set_discoverable` | `timeout` or `on` | `timeout` 0 means off, and must be 0..3600. A request with neither field is `bad_json` |
 | `set_alias` | `address`, `alias` | Subject to A2.3 |

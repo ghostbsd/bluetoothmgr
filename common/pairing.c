@@ -164,6 +164,98 @@ pairing_is_paired(const struct btmgr_paths *paths, const uint8_t *address)
 	return (paired);
 }
 
+enum pair_result
+pairing_remove(const struct btmgr_paths *paths, const struct pair_ops *ops,
+    const uint8_t *address, struct pair_report *report)
+{
+	struct hcsecd_db	*secd = NULL;
+	struct hosts_db		*hosts = NULL;
+	struct store		*store = NULL;
+	enum hcsecd_result	 secd_result;
+	enum pair_result	 result = PAIR_ERROR;
+	char			*text = NULL;
+
+	if (report != NULL)
+		memset(report, 0, sizeof(*report));
+
+	text = safefile_read(paths->hcsecd, NULL);
+	if (text == NULL) {
+		set_detail(report, "could not read %s", paths->hcsecd);
+		goto out;
+	}
+	secd = hcsecd_parse(text);
+	free(text);
+	text = NULL;
+	if (secd == NULL)
+		goto out;
+	secd_result = hcsecd_remove(secd, address, 0);
+	if (secd_result == HCSECD_KEPT || secd_result == HCSECD_REFUSED) {
+		trace_step(report, "secd-refused");
+		set_detail(report, "the block was not written by BluetoothMgr");
+		result = PAIR_REFUSED;
+		goto out;
+	}
+	if (secd_result == HCSECD_ERROR)
+		goto out;
+	text = hcsecd_emit(secd, NULL);
+	if (text == NULL || write_text(paths, paths->hcsecd, BTMGR_MODE_HCSECD,
+	    text, report) != 0)
+		goto out;
+	free(text);
+	text = NULL;
+	trace_step(report, "secd");
+
+	/* Only an alias we wrote goes; the user's own record stays (A0.4). */
+	text = safefile_read(paths->hosts, NULL);
+	if (text != NULL) {
+		hosts = hosts_parse(text);
+		free(text);
+		text = NULL;
+		if (hosts == NULL ||
+		    hosts_remove(hosts, address, 0) == HOSTS_ERROR)
+			goto out;
+		text = hosts_emit(hosts, NULL);
+		if (text == NULL || write_text(paths, paths->hosts,
+		    BTMGR_MODE_HOSTS, text, report) != 0)
+			goto out;
+		free(text);
+		text = NULL;
+		trace_step(report, "hosts");
+	}
+
+	store = store_load(paths);
+	if (store == NULL)
+		goto out;
+	switch (store_remove(store, address)) {
+	case STORE_ERROR:
+		goto out;
+	case STORE_CHANGED:
+		text = store_emit(store, NULL);
+		if (text == NULL || write_text(paths, paths->store,
+		    BTMGR_MODE_STORE, text, report) != 0)
+			goto out;
+		trace_step(report, "store");
+		break;
+	default:
+		break;
+	}
+
+	/* Not fatal: a stopped hcsecd reads the file when it starts. */
+	if (ops->reload != NULL && ops->reload(ops->context) != 0)
+		trace_step(report, "reload-failed");
+	else
+		trace_step(report, "reload");
+	result = PAIR_DONE;
+
+out:
+	free(text);
+	hcsecd_free(secd);
+	hosts_free(hosts);
+	store_free(store);
+
+	return (result);
+}
+
 void
 pairing_state_free(struct pair_state *state)
 {

@@ -204,6 +204,8 @@ static void	abandon_pairing(struct daemon *d, const char *code,
 		    const char *why);
 static void	do_pair(struct daemon *d, struct client *c,
 		    const struct proto_cmd *cmd);
+static void	do_remove(struct daemon *d, struct client *c,
+		    const struct proto_cmd *cmd);
 static void	on_completion(const struct listen_report *r, void *arg);
 static void	on_expired(const struct inflight *f, void *arg);
 static void	do_set_power(struct daemon *d, struct client *c,
@@ -891,6 +893,49 @@ do_pair(struct daemon *d, struct client *c, const struct proto_cmd *cmd)
 	ask_next_name(d);
 }
 
+static void
+do_remove(struct daemon *d, struct client *c, const struct proto_cmd *cmd)
+{
+	struct pair_ops		 ops = pair_ops_for(d);
+	struct pair_report	 report;
+	int			 i;
+
+	if (!cmd->has_address) {
+		reply(d, c, proto_error(cmd->id, "bad_address",
+		    "remove requires address"));
+		return;
+	}
+	if (!pairing_is_paired(&d->paths, (const uint8_t *)&cmd->address)) {
+		reply(d, c, proto_error(cmd->id, "not_found",
+		    "the device is not paired"));
+		return;
+	}
+	for (i = 0; i < d->last.nconns; i++) {
+		if (bdaddr_same(&d->last.conns[i].bdaddr, &cmd->address)) {
+			reply(d, c, proto_error(cmd->id, "busy",
+			    "the device is connected; disconnect first"));
+			return;
+		}
+	}
+
+	switch (pairing_remove(&d->paths, &ops, (const uint8_t *)&cmd->address,
+	    &report)) {
+	case PAIR_DONE:
+		load_store(d);
+		d->dirty = 1;
+		syslog(LOG_INFO, "device removed by uid %d", (int)c->uid);
+		reply(d, c, proto_ok(cmd->id));
+		return;
+	case PAIR_REFUSED:
+		reply(d, c, proto_error(cmd->id, "not_permitted", report.detail));
+		return;
+	default:
+		reply(d, c, proto_error(cmd->id, "io_error",
+		    report.detail[0] != '\0' ? report.detail : NULL));
+		return;
+	}
+}
+
 /* A6 from step 1. name may be NULL, which falls back to the address (A7.4). */
 static void
 start_pairing(struct daemon *d, struct client *c, int id,
@@ -1523,6 +1568,11 @@ handle_line(struct daemon *d, struct client *c, const char *line, size_t len)
 
 	if (strcmp(cmd.name, "pair") == 0) {
 		do_pair(d, c, &cmd);
+		return;
+	}
+
+	if (strcmp(cmd.name, "remove") == 0) {
+		do_remove(d, c, &cmd);
 		return;
 	}
 
