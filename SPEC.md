@@ -154,6 +154,8 @@ The daemon must perform pairing in exactly this order:
   authentication mode.
 - **A6.6** The daemon must refuse `pair` for a device that already has a
   connection.
+- **A6.7** The daemon must refuse `pair` with `already_paired` for a device that
+  already has a block in `hcsecd.conf`, before writing any file.
 
 ## A7. Sanitisation of device-supplied strings
 
@@ -367,6 +369,7 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 | `no_adapter` | No adapter present |
 | `powered_off` | The adapter is present but powered off |
 | `busy` | Another operation in flight |
+| `already_paired` | The device already has a block in `hcsecd.conf` (A6.7) |
 | `hcsecd_unavailable` | `hcsecd` is not running |
 | `hcsecd_config_error` | Pairing could not write or reload the `hcsecd` configuration |
 | `stale_link_key` | The device rejected the stored key |

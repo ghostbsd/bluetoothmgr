@@ -389,7 +389,7 @@ test_default_entry(const char *scratch)
 
 	ok(pairing_begin(&paths, &ops, default_address, "Nope", NULL, &state,
 	    &report) == PAIR_REFUSED, "begin refuses 00:00:00:00:00:00");
-	ok(report.rolled_back == 1, "and rolls back what it had written");
+	ok(report.rolled_back == 0, "before writing anything");
 
 	secd_after = slurp(paths.hcsecd);
 	eq(secd_after, secd_seed, "leaving hcsecd.conf as it was");
@@ -552,44 +552,49 @@ test_marker_removed(const char *scratch)
 	free(secd_after);
 }
 
-/* Re-pairing a device we already manage is an update, not an append. */
+/* A6.7: a paired device is refused before any file is written. */
 static void
-test_repair(const char *scratch)
+test_already_paired(const char *scratch)
 {
 	struct btmgr_paths	 paths;
 	struct pair_state	 state;
 	struct pair_report	 report;
 	struct fake		 fake = { 0, 0, 1 };
 	struct pair_ops		 ops = { fake_reload, fake_running, &fake };
-	char			*second, *rolled;
+	char			*hosts_paired, *secd_paired;
+	char			*hosts_after, *secd_after;
 
-	printf("\nre-pairing a device we already manage\n");
+	printf("\nA6.7 a paired device is not paired again\n");
 
-	if (seed(scratch, "repair", &paths) != 0) {
+	if (seed(scratch, "alreadypaired", &paths) != 0) {
 		ok(0, "could not seed the sandbox");
 		return;
 	}
 
+	ok(!pairing_is_paired(&paths, speaker_address),
+	    "a new device is not paired");
 	ok(pairing_begin(&paths, &ops, speaker_address, "Soundbar X900", "0000",
 	    &state, &report) == PAIR_PARKED, "the first pairing parks");
 	ok(pairing_complete(&paths, &ops, &state, "Soundbar X900", "speaker",
 	    1000, &report) == PAIR_DONE, "and completes");
+	ok(pairing_is_paired(&paths, speaker_address), "and now it is paired");
+	hosts_paired = slurp(paths.hosts);
+	secd_paired = slurp(paths.hcsecd);
 
-	/* Now pair again, and abort. The block existed before, so it stays. */
 	ok(pairing_begin(&paths, &ops, speaker_address, "Soundbar X900", "9999",
-	    &state, &report) == PAIR_PARKED, "a second pairing parks");
-	second = slurp(paths.hcsecd);
-	ok(strstr(second, "\"9999\"") != NULL, "with the new PIN written");
-	free(second);
+	    &state, &report) == PAIR_ALREADY_PAIRED,
+	    "a second pair is refused as already paired");
+	eq(report.trace, "already-paired", "and does nothing else");
+	ok(!state.active, "leaving no pairing parked");
 
-	ok(pairing_abort(&paths, &ops, &state, &report) == PAIR_DONE,
-	    "aborting it succeeds");
-	rolled = slurp(paths.hcsecd);
-	ok(strstr(rolled, "aa:bb:cc:11:22:02") != NULL,
-	    "and keeps the block the device already had");
-	ok(strstr(rolled, "\"9999\"") != NULL,
-	    "with the PIN the second pairing wrote");
-	free(rolled);
+	hosts_after = slurp(paths.hosts);
+	secd_after = slurp(paths.hcsecd);
+	eq(hosts_after, hosts_paired, "hosts is unchanged");
+	eq(secd_after, secd_paired, "and so is hcsecd.conf");
+	free(hosts_paired);
+	free(secd_paired);
+	free(hosts_after);
+	free(secd_after);
 }
 
 static void
@@ -733,7 +738,7 @@ main(int argc, char *argv[])
 	test_abort(scratch);
 	test_edit_survives_abort(scratch);
 	test_marker_removed(scratch);
-	test_repair(scratch);
+	test_already_paired(scratch);
 	test_store_load(scratch);
 	test_flush_warning_kept(scratch);
 	test_unreadable_hosts(scratch);

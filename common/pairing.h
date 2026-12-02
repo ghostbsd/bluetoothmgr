@@ -54,7 +54,8 @@ enum pair_result {
 	PAIR_PARKED	= 0,	/* 1 to 4 done, the caller may now connect */
 	PAIR_DONE	= 1,	/* 6 and 7 done */
 	PAIR_NO_HCSECD	= 2,	/* A8.2: not running, a key cannot persist */
-	PAIR_REFUSED	= 3	/* the default entry, or an unusable request */
+	PAIR_REFUSED	= 3,	/* the default entry, or an unusable request */
+	PAIR_ALREADY_PAIRED = 4	/* A6.7: the device already has a block */
 };
 
 #define	PAIR_TRACE_MAX		128
@@ -84,7 +85,6 @@ struct pair_state {
 	uint8_t	 address[BTMGR_ADDRESS_LEN];
 	char	 alias[BTMGR_ALIAS_BUFSZ];
 	int	 hosts_added;
-	int	 hcsecd_added;
 	int	 active;
 };
 
@@ -128,6 +128,10 @@ enum pair_result pairing_complete(const struct btmgr_paths *paths,
 enum pair_result pairing_abort(const struct btmgr_paths *paths,
 	    const struct pair_ops *ops, struct pair_state *state,
 	    struct pair_report *report);
+
+/* A6.7. Non-zero when the device has a block in hcsecd.conf. */
+int		 pairing_is_paired(const struct btmgr_paths *paths,
+		     const uint8_t *address);
 
 /* Release a state without touching any file, for a caller that is giving up. */
 void		 pairing_state_free(struct pair_state *state);

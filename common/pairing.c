@@ -100,26 +100,24 @@ undo_pairing(const struct btmgr_paths *paths, const struct pair_state *state)
 	int			 rc = -1;
 
 	/* An unreadable file would parse as empty and be written back empty. */
-	if (state->hcsecd_added) {
-		text = safefile_read(paths->hcsecd, NULL);
-		if (text == NULL)
-			goto out;
-		secd = hcsecd_parse(text);
-		free(text);
-		text = NULL;
-		if (secd == NULL)
-			goto out;
-		/* KEPT: someone moved our marker, so the block stays (A0.4). */
-		secd_result = hcsecd_remove(secd, state->address, 0);
-		if (secd_result == HCSECD_ERROR || secd_result == HCSECD_KEPT)
-			goto out;
-		text = hcsecd_emit(secd, NULL);
-		if (text == NULL || write_text(paths, paths->hcsecd,
-		    BTMGR_MODE_HCSECD, text, NULL) != 0)
-			goto out;
-		free(text);
-		text = NULL;
-	}
+	text = safefile_read(paths->hcsecd, NULL);
+	if (text == NULL)
+		goto out;
+	secd = hcsecd_parse(text);
+	free(text);
+	text = NULL;
+	if (secd == NULL)
+		goto out;
+	/* KEPT: someone moved our marker, so the block stays (A0.4). */
+	secd_result = hcsecd_remove(secd, state->address, 0);
+	if (secd_result == HCSECD_ERROR || secd_result == HCSECD_KEPT)
+		goto out;
+	text = hcsecd_emit(secd, NULL);
+	if (text == NULL || write_text(paths, paths->hcsecd, BTMGR_MODE_HCSECD,
+	    text, NULL) != 0)
+		goto out;
+	free(text);
+	text = NULL;
 
 	if (state->hosts_added) {
 		text = safefile_read(paths->hosts, NULL);
@@ -148,6 +146,24 @@ out:
 	return (rc);
 }
 
+int
+pairing_is_paired(const struct btmgr_paths *paths, const uint8_t *address)
+{
+	struct hcsecd_db	*secd;
+	char			*text;
+	int			 paired;
+
+	text = safefile_read(paths->hcsecd, NULL);
+	secd = hcsecd_parse(text);
+	free(text);
+	if (secd == NULL)
+		return (0);
+	paired = hcsecd_has_block(secd, address);
+	hcsecd_free(secd);
+
+	return (paired);
+}
+
 void
 pairing_state_free(struct pair_state *state)
 {
@@ -163,6 +179,7 @@ pairing_begin(const struct btmgr_paths *paths, const struct pair_ops *ops,
     const uint8_t *address, const char *name, const char *pin,
     struct pair_state *state, struct pair_report *report)
 {
+	static const uint8_t	 default_address[] = HCSECD_DEFAULT_ADDRESS;
 	struct hosts_db		*hosts = NULL;
 	struct hcsecd_db	*secd = NULL;
 	char			*hosts_text = NULL;
@@ -207,9 +224,23 @@ pairing_begin(const struct btmgr_paths *paths, const struct pair_ops *ops,
 		goto out;
 	}
 
-	/* Rollback removes only what is new; a record already there stays. */
+	if (memcmp(address, default_address, BTMGR_ADDRESS_LEN) == 0) {
+		trace_step(report, "secd-refused");
+		set_detail(report, "that address is the hcsecd default entry");
+		result = PAIR_REFUSED;
+		goto out;
+	}
+
+	/* A6.7. Once paired, a device is not paired again until removed. */
+	if (hcsecd_has_block(secd, address)) {
+		trace_step(report, "already-paired");
+		set_detail(report, "the device is already paired; remove it first");
+		result = PAIR_ALREADY_PAIRED;
+		goto out;
+	}
+
+	/* Rollback removes only what is new; a hosts record already there stays. */
 	state->hosts_added = hosts_alias_for(hosts, address) == NULL;
-	state->hcsecd_added = !hcsecd_has_block(secd, address);
 
 	/* Step 1. A2 alias, unique against everything already in the file. */
 	if (hosts_alloc_alias(hosts, name, address, alias, sizeof(alias)) != 0) {
@@ -238,18 +269,11 @@ pairing_begin(const struct btmgr_paths *paths, const struct pair_ops *ops,
 	 * Step 3. The block in hcsecd.conf, with the PIN. A1.2.4: this must
 	 * exist before pairing or get_key() discards the learned key.
 	 */
-	switch (hcsecd_set(secd, address,
-	    &(struct hcsecd_entry){ .name = name, .pin = pin }, 0)) {
-	case HCSECD_REFUSED:
-		trace_step(report, "secd-refused");
-		set_detail(report, "that address is the hcsecd default entry");
-		result = PAIR_REFUSED;
-		goto rollback;
-	case HCSECD_ERROR:
+	if (hcsecd_set(secd, address,
+	    &(struct hcsecd_entry){ .name = name, .pin = pin }, 0) ==
+	    HCSECD_ERROR) {
 		set_detail(report, "could not build the hcsecd.conf block");
 		goto rollback;
-	default:
-		break;
 	}
 	secd_text = hcsecd_emit(secd, NULL);
 	if (secd_text == NULL)
