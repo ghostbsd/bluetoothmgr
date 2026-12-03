@@ -567,7 +567,7 @@ test_remove(const char *scratch)
 	struct store		*store;
 	char			 err[SAFEFILE_ERRLEN];
 	char			*hosts_after, *secd_after, *secd_mine;
-	char			*hosts_before, *store_before, *store_after;
+	char			*hosts_before, *hosts_refused, *store_before, *store_refused;
 
 	printf("\nremove\n");
 
@@ -613,16 +613,16 @@ test_remove(const char *scratch)
 	ok(pairing_remove(&paths, &ops, speaker_address, &report) ==
 	    PAIR_REFUSED, "remove refuses it");
 	secd_mine = slurp(paths.hcsecd);
-	hosts_after = slurp(paths.hosts);
-	store_after = slurp(paths.store);
+	hosts_refused = slurp(paths.hosts);
+	store_refused = slurp(paths.store);
 	eq(secd_mine, handwritten, "and leaves hcsecd.conf as it was");
-	eq(hosts_after, hosts_before, "and hosts");
-	eq(store_after, store_before, "and the store");
+	eq(hosts_refused, hosts_before, "and hosts");
+	eq(store_refused, store_before, "and the store");
 	free(secd_mine);
 	free(hosts_before);
-	free(hosts_after);
+	free(hosts_refused);
 	free(store_before);
-	free(store_after);
+	free(store_refused);
 }
 
 /* A6.7: a paired device is refused before any file is written. */
