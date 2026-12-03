@@ -15,6 +15,6 @@
 - [x] Close the rollback window: a pairing rollback can overwrite an admin's edit made during pairing.
 - [x] Pairing a device hcsecd already has a key for never finishes: the link authenticates with the old key, no
   `Link_Key_Notification` arrives, and the request ends in `timeout`.
-- [ ] Verify on hardware that `pair` without `name` uses the scan's name or asks the device, once `remove` exists.
+- [x] Verify on hardware that `pair` without `name` uses the scan's name or asks the device, once `remove` exists.
 - [ ] Decide whether the daemon may ever create `/etc/bluetooth/hosts` and `hcsecd.conf`, which `safefile_write`
   opens with `O_CREAT`.

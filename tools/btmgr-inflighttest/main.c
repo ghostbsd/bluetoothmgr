@@ -22,6 +22,7 @@ static void	 ok(int cond, const char *fmt, ...) __printflike(2, 3);
 static bdaddr_t	 address_of(uint8_t last);
 static void	 count_expired(const struct inflight *e, void *arg);
 static void	 test_add_and_take(void);
+static void	 test_has(void);
 static void	 test_take_by_handle(void);
 static void	 test_table_full(void);
 static void	 test_drop_client(void);
@@ -91,6 +92,23 @@ test_add_and_take(void)
 
 	got = inflight_take(&t, INFLIGHT_CONNECT, &b);
 	ok(got != NULL && got->id == 8, "the other entry is untouched");
+}
+
+static void
+test_has(void)
+{
+	struct inflight_table	 table;
+	bdaddr_t		 parked_address = address_of(4), other_address = address_of(5);
+
+	printf("\nhas\n");
+
+	memset(&table, 0, sizeof(table));
+	(void)inflight_add(&table, INFLIGHT_CONNECT, 12, NULL, &parked_address, 0, BASE);
+
+	ok(inflight_has(&table, INFLIGHT_CONNECT, &parked_address), "a parked connect is found");
+	ok(inflight_has(&table, INFLIGHT_CONNECT, &parked_address), "and it stays in the table");
+	ok(!inflight_has(&table, INFLIGHT_CONNECT, &other_address), "another address is not found");
+	ok(!inflight_has(&table, INFLIGHT_DISCONNECT, &parked_address), "the kind has to match too");
 }
 
 static void
@@ -219,6 +237,7 @@ main(void)
 	printf("btmgr-inflighttest\n");
 
 	test_add_and_take();
+	test_has();
 	test_take_by_handle();
 	test_table_full();
 	test_drop_client();
