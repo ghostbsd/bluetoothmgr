@@ -567,6 +567,7 @@ test_remove(const char *scratch)
 	struct store		*store;
 	char			 err[SAFEFILE_ERRLEN];
 	char			*hosts_after, *secd_after, *secd_mine;
+	char			*hosts_before, *store_before, *store_after;
 
 	printf("\nremove\n");
 
@@ -583,7 +584,7 @@ test_remove(const char *scratch)
 
 	ok(pairing_remove(&paths, &ops, speaker_address, &report) == PAIR_DONE,
 	    "remove succeeds");
-	eq(report.trace, "secd,hosts,store,reload", "in that order");
+	eq(report.trace, "hosts,store,secd,reload", "in that order");
 	ok(fake.reloads == 1, "with one reload");
 	ok(!pairing_is_paired(&paths, speaker_address), "the device is unpaired");
 
@@ -599,15 +600,29 @@ test_remove(const char *scratch)
 	    "and the store entry is gone");
 	store_free(store);
 
-	/* A0.4: a block BluetoothMgr did not write is refused, untouched. */
+	/* A0.4: a block BluetoothMgr did not write is refused, and no file changes. */
+	ok(pairing_begin(&paths, &ops, speaker_address, "Soundbar X900", "0000",
+	    &state, &report) == PAIR_PARKED &&
+	    pairing_complete(&paths, &ops, &state, "Soundbar X900", "speaker",
+	    1000, &report) == PAIR_DONE, "the device is paired again");
 	ok(safefile_write(&paths.sf, paths.hcsecd, BTMGR_MODE_HCSECD,
 	    handwritten, strlen(handwritten), err, sizeof(err)) !=
 	    SAFEFILE_ERROR, "a hand-written block is in place");
+	hosts_before = slurp(paths.hosts);
+	store_before = slurp(paths.store);
 	ok(pairing_remove(&paths, &ops, speaker_address, &report) ==
 	    PAIR_REFUSED, "remove refuses it");
 	secd_mine = slurp(paths.hcsecd);
-	eq(secd_mine, handwritten, "and leaves the file as it was");
+	hosts_after = slurp(paths.hosts);
+	store_after = slurp(paths.store);
+	eq(secd_mine, handwritten, "and leaves hcsecd.conf as it was");
+	eq(hosts_after, hosts_before, "and hosts");
+	eq(store_after, store_before, "and the store");
 	free(secd_mine);
+	free(hosts_before);
+	free(hosts_after);
+	free(store_before);
+	free(store_after);
 }
 
 /* A6.7: a paired device is refused before any file is written. */

@@ -134,8 +134,8 @@ int		 pairing_is_paired(const struct btmgr_paths *paths,
 		     const uint8_t *address);
 
 /*
- * The remove request: the hcsecd.conf block, our hosts alias and the store
- * entry, then a reload. PAIR_REFUSED with nothing written when the block is
+ * The remove request: our hosts alias, the store entry and the hcsecd.conf
+ * block, then a reload. PAIR_REFUSED with nothing written when the block is
  * not ours (A0.4).
  */
 enum pair_result pairing_remove(const struct btmgr_paths *paths,

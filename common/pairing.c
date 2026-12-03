@@ -197,14 +197,8 @@ pairing_remove(const struct btmgr_paths *paths, const struct pair_ops *ops,
 	}
 	if (secd_result == HCSECD_ERROR)
 		goto out;
-	text = hcsecd_emit(secd, NULL);
-	if (text == NULL || write_text(paths, paths->hcsecd, BTMGR_MODE_HCSECD,
-	    text, report) != 0)
-		goto out;
-	free(text);
-	text = NULL;
-	trace_step(report, "secd");
 
+	/* hcsecd.conf is written last, so a failed step leaves the device paired and a retry finishes. */
 	/* Only an alias we wrote goes; the user's own record stays (A0.4). */
 	text = safefile_read(paths->hosts, NULL);
 	if (text != NULL) {
@@ -234,11 +228,19 @@ pairing_remove(const struct btmgr_paths *paths, const struct pair_ops *ops,
 		if (text == NULL || write_text(paths, paths->store,
 		    BTMGR_MODE_STORE, text, report) != 0)
 			goto out;
+		free(text);
+		text = NULL;
 		trace_step(report, "store");
 		break;
 	default:
 		break;
 	}
+
+	text = hcsecd_emit(secd, NULL);
+	if (text == NULL || write_text(paths, paths->hcsecd, BTMGR_MODE_HCSECD,
+	    text, report) != 0)
+		goto out;
+	trace_step(report, "secd");
 
 	/* Not fatal: a stopped hcsecd reads the file when it starts. */
 	if (ops->reload != NULL && ops->reload(ops->context) != 0)

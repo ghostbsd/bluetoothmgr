@@ -71,6 +71,21 @@ inflight_take(struct inflight_table *t, enum inflight_kind kind,
 	return (NULL);
 }
 
+int
+inflight_has(const struct inflight_table *t, enum inflight_kind kind,
+    const bdaddr_t *address)
+{
+	int	i;
+
+	for (i = 0; i < INFLIGHT_MAX; i++) {
+		if (t->e[i].used && t->e[i].kind == kind &&
+		    bdaddr_same(&t->e[i].address, address))
+			return (1);
+	}
+
+	return (0);
+}
+
 struct inflight *
 inflight_take_handle(struct inflight_table *t, enum inflight_kind kind,
     uint16_t handle)

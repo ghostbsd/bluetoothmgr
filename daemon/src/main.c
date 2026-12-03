@@ -917,6 +917,11 @@ do_remove(struct daemon *d, struct client *c, const struct proto_cmd *cmd)
 			return;
 		}
 	}
+	if (inflight_has(&d->pending, INFLIGHT_CONNECT, &cmd->address)) {
+		reply(d, c, proto_error(cmd->id, "busy",
+		    "the device is connecting; try again later"));
+		return;
+	}
 
 	switch (pairing_remove(&d->paths, &ops, (const uint8_t *)&cmd->address,
 	    &report)) {

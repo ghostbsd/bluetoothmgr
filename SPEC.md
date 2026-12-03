@@ -286,7 +286,7 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 | `connect` | `address` | |
 | `disconnect` | `address` | |
 | `pair` | `address`, `pin`, `name` | Executes A6 in full |
-| `remove` | `address` | Drops the `hcsecd.conf` block, the hosts alias and the store entry. A connected device is refused with `busy` |
+| `remove` | `address` | Drops the `hcsecd.conf` block, the hosts alias and the store entry. Refused with `powered_off` while the adapter is powered off. A connected or connecting device is refused with `busy` |
 | `set_power` | `on` | See A8.5 |
 | `set_discoverable` | `timeout` or `on` | `timeout` 0 means off, and must be 0..3600. A request with neither field is `bad_json` |
 | `set_alias` | `address`, `alias` | Subject to A2.3 |
@@ -365,7 +365,7 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 | `missing_cmd` | The request has no `cmd` |
 | `not_found` | Unknown request, or unknown address |
 | `bad_address` | `address` is not a valid address |
-| `not_permitted` | Peer failed the A5.3 check |
+| `not_permitted` | Peer failed the A5.3 check, or the `hcsecd.conf` block was not written by BluetoothMgr (A0.4) |
 | `no_adapter` | No adapter present |
 | `powered_off` | The adapter is present but powered off |
 | `busy` | Another operation in flight |
