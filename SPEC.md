@@ -370,6 +370,8 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 | `powered_off` | The adapter is present but powered off |
 | `busy` | Another operation in flight |
 | `already_paired` | The device already has a block in `hcsecd.conf` (A6.7) |
+| `pin_required` | Authentication failed with status 0x06, PIN or Key Missing |
+| `not_in_pairing_mode` | Authentication failed with status 0x18, Pairing Not Allowed, or an inquiry did not find the device |
 | `hcsecd_unavailable` | `hcsecd` is not running |
 | `hcsecd_config_error` | Pairing could not write or reload the `hcsecd` configuration |
 | `stale_link_key` | The device rejected the stored key |
