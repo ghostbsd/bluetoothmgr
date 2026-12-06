@@ -1059,25 +1059,26 @@ static void
 test_audio_events(void)
 {
 	bdaddr_t	 address;
-	char		*line;
+	char		*added_line;
+	char		*removed_line;
 
 	printf("\nD1.7 audio_added and audio_removed\n");
 
 	ok(bt_aton("00:11:22:33:44:55", &address) == 1, "address parses");
 
-	line = proto_audio_event("audio_added", &address, "/dev/dsp_Speaker");
-	ok(line != NULL, "an audio_added event encodes");
-	if (line != NULL)
-		eq(line, "{\"event\":\"audio_added\",\"address\":\"00:11:22:33:44:55\","
+	added_line = proto_audio_event("audio_added", &address, "/dev/dsp_Speaker");
+	ok(added_line != NULL, "an audio_added event encodes");
+	if (added_line != NULL)
+		eq(added_line, "{\"event\":\"audio_added\",\"address\":\"00:11:22:33:44:55\","
 		    "\"device\":\"/dev/dsp_Speaker\"}\n", "with address and device");
-	free(line);
+	free(added_line);
 
-	line = proto_audio_event("audio_removed", &address, "/dev/dsp_Speaker");
-	ok(line != NULL, "an audio_removed event encodes");
-	if (line != NULL)
-		eq(line, "{\"event\":\"audio_removed\",\"address\":\"00:11:22:33:44:55\","
+	removed_line = proto_audio_event("audio_removed", &address, "/dev/dsp_Speaker");
+	ok(removed_line != NULL, "an audio_removed event encodes");
+	if (removed_line != NULL)
+		eq(removed_line, "{\"event\":\"audio_removed\",\"address\":\"00:11:22:33:44:55\","
 		    "\"device\":\"/dev/dsp_Speaker\"}\n", "with address and device");
-	free(line);
+	free(removed_line);
 }
 
 int

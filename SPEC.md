@@ -468,7 +468,8 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 - **D1.6** If `virtual_oss` cannot start, `connect` must fail with
   `audio_unavailable`.
 - **D1.7** The daemon must send `audio_added` once `/dev/dsp_<alias>` exists,
-  and `audio_removed` once its `virtual_oss` has stopped.
+  and `audio_removed` once its `virtual_oss` has stopped. A client whose lease
+  starts must receive `audio_added` for every device already announced.
 
 ## D2. Desktop
 

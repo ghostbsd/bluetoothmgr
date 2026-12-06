@@ -260,6 +260,8 @@ static void	answer_audio(struct daemon *d, const bdaddr_t *address, const char *
 static int	audio_ready(struct daemon *d, const bdaddr_t *address);
 static void	audio_device_created(struct daemon *d, const char *cdev);
 static void	broadcast_audio(struct daemon *d, const char *event_name, const struct audio_stream *stream);
+static void	announce_audio(struct daemon *d, struct audio_stream *stream);
+static void	replay_audio(struct daemon *d, struct client *c);
 static void	sync_audio(struct daemon *d);
 static void	start_audio(struct daemon *d, const bdaddr_t *address, const char *alias);
 static void	finish_audio(struct daemon *d, pid_t pid, int status);
@@ -1211,9 +1213,10 @@ on_expired(const struct inflight *f, void *arg)
 
 	/* Without devd, the device can be there unannounced. */
 	if (f->kind == INFLIGHT_AUDIO) {
-		if (audio_ready(d, &f->address))
+		if (audio_ready(d, &f->address)) {
 			reply(d, f->client, proto_ok(f->id));
-		else
+			announce_audio(d, audio_find(&d->audio, &f->address));
+		} else
 			reply(d, f->client, proto_error(f->id, "audio_unavailable",
 			    "virtual_oss did not create its device"));
 		return;
@@ -1536,8 +1539,10 @@ static void
 hold_for_audio(struct daemon *d, struct client *c, int id, const bdaddr_t *address)
 {
 
-	if (inflight_add(&d->pending, INFLIGHT_AUDIO, id, c, address, 0, now_mono()) < 0)
+	if (audio_ready(d, address))
 		reply(d, c, proto_ok(id));
+	else if (inflight_add(&d->pending, INFLIGHT_AUDIO, id, c, address, 0, now_mono()) < 0)
+		reply(d, c, proto_error(id, "busy", "too many operations in flight"));
 }
 
 /* Answers every connect held for address: ok when failure is NULL, else audio_unavailable. */
@@ -1580,6 +1585,32 @@ audio_device_created(struct daemon *d, const char *cdev)
 		return;
 	syslog(LOG_INFO, "/dev/%s is ready", cdev);
 	answer_audio(d, &stream->address, NULL);
+	announce_audio(d, stream);
+}
+
+/* D1.7: a client whose lease starts learns of the devices announced before it. */
+static void
+replay_audio(struct daemon *d, struct client *c)
+{
+	const struct audio_stream	*stream;
+	char				 device[64];
+	int				 stream_index;
+
+	for (stream_index = 0; stream_index < AUDIO_MAX && client_alive(d, c); stream_index++) {
+		stream = &d->audio.streams[stream_index];
+		if (!stream->used || !stream->announced)
+			continue;
+		(void)snprintf(device, sizeof(device), "/dev/dsp_%s", stream->alias);
+		reply(d, c, proto_audio_event("audio_added", &stream->address, device));
+	}
+}
+
+static void
+announce_audio(struct daemon *d, struct audio_stream *stream)
+{
+
+	if (stream == NULL || stream->announced)
+		return;
 	stream->announced = 1;
 	broadcast_audio(d, "audio_added", stream);
 }
@@ -1903,6 +1934,7 @@ handle_line(struct daemon *d, struct client *c, const char *line, size_t len)
 	struct proto_cmd	 cmd;
 	char			 code[32];
 	int			 parsed;
+	int			 lease_starts;
 
 	/* Parsed only for the id, per B3.1; not acted on until A5.3 passes. */
 	parsed = proto_parse_cmd(line, len, &cmd, code, sizeof(code));
@@ -1922,7 +1954,13 @@ handle_line(struct daemon *d, struct client *c, const char *line, size_t len)
 		return;
 	}
 
+	lease_starts = c->lease == 0 || now_mono() - c->lease > BTMGR_LEASE_SEC;
 	c->lease = now_mono();		/* A5.4 */
+	if (lease_starts) {
+		replay_audio(d, c);
+		if (!client_alive(d, c))
+			return;
+	}
 
 	if (parsed < 0) {
 		reply(d, c, proto_error(cmd.id, code, NULL));

@@ -29,6 +29,8 @@ pid_t
 audio_spawn(const char *alias)
 {
 	posix_spawn_file_actions_t	 actions;
+	posix_spawnattr_t		 attributes;
+	sigset_t			 default_signals;
 	char				 playback[64];
 	char				 device[64];
 	char				*argv[24];
@@ -71,7 +73,24 @@ audio_spawn(const char *alias)
 		errno = error;
 		return (-1);
 	}
-	error = posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0);
+	error = posix_spawnattr_init(&attributes);
+	if (error != 0) {
+		posix_spawn_file_actions_destroy(&actions);
+		errno = error;
+		return (-1);
+	}
+
+	/* The daemon ignores these, and an ignored signal stays ignored across exec. */
+	(void)sigemptyset(&default_signals);
+	(void)sigaddset(&default_signals, SIGTERM);
+	(void)sigaddset(&default_signals, SIGINT);
+	(void)sigaddset(&default_signals, SIGHUP);
+	(void)sigaddset(&default_signals, SIGPIPE);
+	error = posix_spawnattr_setsigdefault(&attributes, &default_signals);
+	if (error == 0)
+		error = posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGDEF);
+	if (error == 0)
+		error = posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0);
 	if (error == 0)
 		error = posix_spawn_file_actions_addopen(&actions, 1, "/dev/null", O_WRONLY, 0);
 	if (error == 0)
@@ -80,7 +99,8 @@ audio_spawn(const char *alias)
 	if (error == 0)
 		error = posix_spawn_file_actions_addclosefrom_np(&actions, 3);
 	if (error == 0)
-		error = posix_spawn(&pid, "/usr/sbin/virtual_oss", &actions, NULL, argv, envp);
+		error = posix_spawn(&pid, "/usr/sbin/virtual_oss", &actions, &attributes, argv, envp);
+	posix_spawnattr_destroy(&attributes);
 	posix_spawn_file_actions_destroy(&actions);
 	if (error != 0) {
 		errno = error;
