@@ -50,7 +50,8 @@ struct client;
 
 enum inflight_kind {
 	INFLIGHT_CONNECT = 1,
-	INFLIGHT_DISCONNECT
+	INFLIGHT_DISCONNECT,
+	INFLIGHT_AUDIO		/* a connect waiting for its virtual_oss device, D1.6 */
 };
 
 struct inflight {

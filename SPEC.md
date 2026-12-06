@@ -376,7 +376,7 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 | `hcsecd_config_error` | Pairing could not write or reload the `hcsecd` configuration |
 | `stale_link_key` | The device rejected the stored key |
 | `alias_too_long` | The alias would exceed A2.3 |
-| `audio_unavailable` | `virtual_oss` is not running (D1.4) |
+| `audio_unavailable` | `virtual_oss` could not start for the audio device (D1.6) |
 | `timeout` | The operation timed out |
 | `io_error` | Anything else |
 
@@ -391,6 +391,7 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 | `device_found` | During a scan, per inquiry result, and again when its name is resolved (B7.3) |
 | `scan_failed` | A scan ended with a controller error (B7.2) |
 | `device_added` / `device_removed` | Store changes |
+| `audio_added` / `audio_removed` | An audio device's `virtual_oss` device appears or goes (D1.7), with `address` and `device` |
 | `pairing_progress` | Stage transitions during A6 |
 | `pairing_confirm` | The address and six-digit number to confirm (C5.5) |
 
@@ -455,22 +456,23 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 
 ## D1. virtual_oss
 
-- **D1.1** Audio must go through the system `virtual_oss` started by
-  `rc.d/virtual_oss`, through its control device `/dev/vdsp.ctl`. The daemon
-  must not stream audio itself and must not start its own `virtual_oss`.
-- **D1.2** `audio/virtual_oss_bluetooth` is a dependency of BluetoothMgr.
-- **D1.3** The daemon must name a device to `virtual_oss` as
-  `/dev/bluetooth/<alias>`, with the alias from A2.
-- **D1.4** If `virtual_oss` is not running, `connect` of an audio device must
-  fail with `audio_unavailable`.
-
-## D2. Connect and disconnect
-
-- **D2.1** An audio device is one whose `type` is `headset`, `headphones` or
+- **D1.1** An audio device is one whose `type` is `headset`, `headphones` or
   `speaker`.
-- **D2.2** `connect` of an audio device must switch `virtual_oss` playback to
-  it, as `virtual_oss_cmd /dev/vdsp.ctl -P /dev/bluetooth/<alias>`.
-- **D2.3** When the audio device playback is on disconnects, the daemon must
-  switch playback back to the device it was on before the first D2.2 switch.
-  A disconnecting audio device that playback is not on must not change
-  playback.
+- **D1.2** `audio/virtual_oss_bluetooth` is a dependency of BluetoothMgr.
+- **D1.3** On `connect` of an audio device, the daemon must start a
+  `virtual_oss` for it, playing to `/dev/bluetooth/<alias>` with the alias
+  from A2, at 16-bit.
+- **D1.4** That `virtual_oss` must create the device `/dev/dsp_<alias>`.
+- **D1.5** When the audio device disconnects, the daemon must stop its
+  `virtual_oss`.
+- **D1.6** If `virtual_oss` cannot start, `connect` must fail with
+  `audio_unavailable`.
+- **D1.7** The daemon must send `audio_added` once `/dev/dsp_<alias>` exists,
+  and `audio_removed` once its `virtual_oss` has stopped. A client whose lease
+  starts must receive `audio_added` for every device already announced.
+
+## D2. Desktop
+
+- **D2.1** On `audio_added`, the applet must add the device to PulseAudio as an
+  output with working volume, and make it the default.
+- **D2.2** On `audio_removed`, the applet must remove that output.

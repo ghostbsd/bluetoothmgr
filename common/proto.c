@@ -779,6 +779,26 @@ proto_scan_failed_event(const char *detail)
 }
 
 char *
+proto_audio_event(const char *event_name, const bdaddr_t *address, const char *device)
+{
+	char	 address_text[BTMGR_ADDRESS_STRSIZE];
+	json_t	*o;
+
+	o = json_object();
+	if (o == NULL)
+		return (NULL);
+
+	if (set_string(o, "event", event_name) != 0 ||
+	    set_string(o, "address", bt_ntoa(address, address_text)) != 0 ||
+	    set_string(o, "device", device) != 0) {
+		json_decref(o);
+		return (NULL);
+	}
+
+	return (render(o));
+}
+
+char *
 proto_ok(int id)
 {
 	json_t	*o;

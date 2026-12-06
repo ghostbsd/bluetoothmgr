@@ -23,6 +23,7 @@ SRCS=		main.c \
 		sanitise.c \
 		session.c \
 		devd.c \
+		audio.c \
 		memcheck.c
 
 LIBBTMGR_DIR=	${.CURDIR}/../lib/libbtmgr

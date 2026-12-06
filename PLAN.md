@@ -166,12 +166,14 @@ Every frontend sits on this, so the backend finishes before any GUI starts.
 
 ## M4: Audio integration
 
-- [ ] Test whether the per-link `Authentication_Requested` of A6.5 is enough for `virtual_oss` before adding any adapter-wide toggle
-- [ ] `write_authentication_enable` as part of the audio connect flow, if A6.5 proves insufficient
-- [ ] Switch the system `virtual_oss` playback on `connect` and back on `disconnect` (D2)
-- [ ] `pactl` module loading, since PulseAudio does not detect CUSE devices
-- [ ] Volume via null-sink plus loopback
-- [ ] `audio_unavailable` when `virtual_oss` is not running (D1.4)
+- [x] Test whether the per-link `Authentication_Requested` of A6.5 is enough for `virtual_oss` before adding any adapter-wide toggle
+- [x] Start a `virtual_oss` per audio device on `connect`, and stop it on disconnect (D1.3 to D1.5)
+- [x] `audio_unavailable` when `virtual_oss` cannot start (D1.6)
+- [x] `audio_added` and `audio_removed` events (D1.7)
+- [ ] Applet: on `audio_added`, load the device into PulseAudio, since PulseAudio does not detect CUSE devices (D2.1)
+- [ ] Applet: volume via null-sink plus loopback, and make it the default output (D2.1)
+- [ ] Applet: on `audio_removed`, unload the output (D2.2)
+- [ ] Revisit the system `rc.d/virtual_oss` service once the desktop has its own sound library
 - [ ] Verified: the whole audio journey reproduced with no manual steps
 - [ ] Manual test by maintainer
 
