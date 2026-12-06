@@ -192,6 +192,8 @@ char	*proto_state_event(const struct state *st);
 char	*proto_device_found_event(const bdaddr_t *address,
 	    const uint8_t *device_class, const char *type_name, const char *name);
 char	*proto_scan_failed_event(const char *detail);
+/* D1.7: event_name is audio_added or audio_removed, device a path such as /dev/dsp_X. */
+char	*proto_audio_event(const char *event_name, const bdaddr_t *address, const char *device);
 char	*proto_ok(int id);
 char	*proto_error(int id, const char *code, const char *detail);
 

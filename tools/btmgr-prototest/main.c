@@ -1055,6 +1055,31 @@ test_scan_failed(void)
 	    "a scan_failed without detail is refused");
 }
 
+static void
+test_audio_events(void)
+{
+	bdaddr_t	 address;
+	char		*line;
+
+	printf("\nD1.7 audio_added and audio_removed\n");
+
+	ok(bt_aton("00:11:22:33:44:55", &address) == 1, "address parses");
+
+	line = proto_audio_event("audio_added", &address, "/dev/dsp_Speaker");
+	ok(line != NULL, "an audio_added event encodes");
+	if (line != NULL)
+		eq(line, "{\"event\":\"audio_added\",\"address\":\"00:11:22:33:44:55\","
+		    "\"device\":\"/dev/dsp_Speaker\"}\n", "with address and device");
+	free(line);
+
+	line = proto_audio_event("audio_removed", &address, "/dev/dsp_Speaker");
+	ok(line != NULL, "an audio_removed event encodes");
+	if (line != NULL)
+		eq(line, "{\"event\":\"audio_removed\",\"address\":\"00:11:22:33:44:55\","
+		    "\"device\":\"/dev/dsp_Speaker\"}\n", "with address and device");
+	free(line);
+}
+
 int
 main(void)
 {
@@ -1069,6 +1094,7 @@ main(void)
 	test_decode();
 	test_device_found();
 	test_scan_failed();
+	test_audio_events();
 	test_state_devices();
 
 	if (btmgr_mc_report() != 0) {

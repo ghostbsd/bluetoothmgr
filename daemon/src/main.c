@@ -37,6 +37,7 @@
 #include "paths.h"
 #include "ipc.h"
 #include "devd.h"
+#include "audio.h"
 #include "listen.h"
 #include "proto.h"
 #include "session.h"
@@ -106,6 +107,7 @@ static int	tag_listen_sock;	/* the IPC listening socket */
 static int	tag_hci;		/* the passive HCI event socket */
 static int	tag_power;		/* the service bluetooth child */
 static int	tag_devd;		/* devd's event socket */
+static int	tag_audio;		/* a virtual_oss child */
 
 /* A device from one of our scans, so pairing it can record its type. */
 struct seen_device {
@@ -186,6 +188,7 @@ struct daemon {
 	time_t		 naming_until;		/* 0 when no name request is out */
 	uint8_t		 naming_address[BTMGR_ADDRESS_LEN];
 	int		 devd;
+	struct audio_table	audio;
 	volatile int	 quit;
 };
 
@@ -250,7 +253,17 @@ static void	finish_scan_stop(struct daemon *d, int status);
 static void	remember_scan(struct daemon *d, int inquiry_scan,
 		    int page_scan);
 static void	open_devd(struct daemon *d);
-static void	on_devd(enum devd_event event, int unit, void *arg);
+static void	on_devd(enum devd_event event, int unit, const char *cdev, void *arg);
+static int	is_connected(const struct daemon *d, const bdaddr_t *address);
+static void	hold_for_audio(struct daemon *d, struct client *c, int id, const bdaddr_t *address);
+static void	answer_audio(struct daemon *d, const bdaddr_t *address, const char *failure);
+static int	audio_ready(struct daemon *d, const bdaddr_t *address);
+static void	audio_device_created(struct daemon *d, const char *cdev);
+static void	broadcast_audio(struct daemon *d, const char *event_name, const struct audio_stream *stream);
+static void	sync_audio(struct daemon *d);
+static void	start_audio(struct daemon *d, const bdaddr_t *address, const char *alias);
+static void	finish_audio(struct daemon *d, pid_t pid, int status);
+static void	stop_all_audio(struct daemon *d);
 
 static void
 usage(void)
@@ -370,9 +383,14 @@ open_devd(struct daemon *d)
 }
 
 static void
-on_devd(enum devd_event event, int unit, void *arg)
+on_devd(enum devd_event event, int unit, const char *cdev, void *arg)
 {
 	struct daemon	*d = arg;
+
+	if (event == DEVD_CDEV_CREATE) {
+		audio_device_created(d, cdev);
+		return;
+	}
 
 	syslog(LOG_INFO, "ubt%d %s", unit,
 	    event == DEVD_ATTACH ? "attached" : "detached");
@@ -891,11 +909,14 @@ on_completion(const struct listen_report *r, void *arg)
 		if (!client_alive(d, f->client))
 			continue;
 
-		if (r->status == 0)
-			reply(d, f->client, proto_ok(f->id));
-		else
+		if (r->status != 0)
 			reply(d, f->client,
 			    proto_error(f->id, "io_error", detail));
+		else if (r->kind == LISTEN_CONNECTION_COMPLETE && d->store != NULL &&
+		    audio_type(store_type(d->store, (const uint8_t *)&r->address)))
+			hold_for_audio(d, f->client, f->id, &r->address);
+		else
+			reply(d, f->client, proto_ok(f->id));
 	}
 }
 
@@ -1188,6 +1209,16 @@ on_expired(const struct inflight *f, void *arg)
 	if (!client_alive(d, f->client))
 		return;
 
+	/* Without devd, the device can be there unannounced. */
+	if (f->kind == INFLIGHT_AUDIO) {
+		if (audio_ready(d, &f->address))
+			reply(d, f->client, proto_ok(f->id));
+		else
+			reply(d, f->client, proto_error(f->id, "audio_unavailable",
+			    "virtual_oss did not create its device"));
+		return;
+	}
+
 	reply(d, f->client, proto_error(f->id, "timeout",
 	    "no completion from the controller"));
 }
@@ -1370,6 +1401,201 @@ power_change_running(const struct daemon *d)
 {
 
 	return (d->power_pid != 0 || d->power_reaping != 0);
+}
+
+static int
+is_connected(const struct daemon *d, const bdaddr_t *address)
+{
+	int	conn_index;
+
+	for (conn_index = 0; conn_index < d->last.nconns; conn_index++) {
+		if (bdaddr_same(&d->last.conns[conn_index].bdaddr, address))
+			return (1);
+	}
+	return (0);
+}
+
+/* D1.3 and D1.5: a virtual_oss for each connected audio device, and none for the rest. */
+static void
+sync_audio(struct daemon *d)
+{
+	struct audio_stream	*stream;
+	const bdaddr_t		*address;
+	const char		*alias;
+	int			 stream_index, conn_index;
+
+	for (stream_index = 0; stream_index < AUDIO_MAX; stream_index++) {
+		stream = &d->audio.streams[stream_index];
+		if (!stream->used || is_connected(d, &stream->address))
+			continue;
+		if (stream->pid == 0)
+			audio_forget(stream);
+		else if (!stream->stopping) {
+			syslog(LOG_INFO, "stopping virtual_oss for %s", stream->alias);
+			audio_stop(stream);
+		}
+	}
+
+	if (d->store == NULL)
+		return;
+
+	for (conn_index = 0; conn_index < d->last.nconns; conn_index++) {
+		address = &d->last.conns[conn_index].bdaddr;
+		if (!d->last.conns[conn_index].acl || audio_find(&d->audio, address) != NULL)
+			continue;
+		if (!audio_type(store_type(d->store, (const uint8_t *)address)))
+			continue;
+		alias = store_alias(d->store, (const uint8_t *)address);
+		if (alias != NULL)
+			start_audio(d, address, alias);
+	}
+}
+
+static void
+start_audio(struct daemon *d, const bdaddr_t *address, const char *alias)
+{
+	struct audio_stream	*stream;
+	struct kevent		 change;
+	pid_t			 pid;
+
+	stream = audio_free_entry(&d->audio);
+	if (stream == NULL) {
+		syslog(LOG_ERR, "no room to start virtual_oss for %s", alias);
+		answer_audio(d, address, "too many audio devices are connected");
+		return;
+	}
+
+	pid = audio_spawn(alias);
+	if (pid < 0) {
+		syslog(LOG_ERR, "could not start virtual_oss for %s: %m", alias);
+		answer_audio(d, address, "could not start virtual_oss");
+		return;
+	}
+
+	/* NOTE_EXIT also catches a child that has already exited. */
+	EV_SET(&change, (uintptr_t)pid, EVFILT_PROC, EV_ADD, NOTE_EXIT, 0, &tag_audio);
+	if (kevent(d->kq, &change, 1, NULL, 0, NULL) < 0) {
+		syslog(LOG_ERR, "kevent add virtual_oss: %m");
+		(void)kill(pid, SIGKILL);
+		(void)waitpid(pid, NULL, 0);
+		answer_audio(d, address, "could not start virtual_oss");
+		return;
+	}
+
+	stream->used = 1;
+	bdaddr_copy(&stream->address, address);
+	strlcpy(stream->alias, alias, sizeof(stream->alias));
+	stream->pid = pid;
+	stream->stopping = 0;
+	syslog(LOG_INFO, "started virtual_oss for %s, pid %d", alias, (int)pid);
+}
+
+static void
+finish_audio(struct daemon *d, pid_t pid, int status)
+{
+	struct audio_stream	*stream;
+
+	stream = audio_find_pid(&d->audio, pid);
+	if (stream == NULL)
+		return;
+
+	if (stream->announced) {
+		broadcast_audio(d, "audio_removed", stream);
+		stream->announced = 0;
+	}
+
+	if (stream->stopping) {
+		syslog(LOG_INFO, "virtual_oss for %s stopped", stream->alias);
+		audio_forget(stream);
+	} else {
+		/* Kept until the link goes, so it is not restarted on every pass. */
+		syslog(LOG_ERR, "virtual_oss for %s exited, status %d", stream->alias,
+		    WIFEXITED(status) ? WEXITSTATUS(status) : -1);
+		answer_audio(d, &stream->address, "virtual_oss exited");
+		stream->pid = 0;
+	}
+
+	/* A link that came back while it was stopping needs a new one. */
+	d->dirty = 1;
+}
+
+/* init reaps them once the daemon has exited. */
+static void
+stop_all_audio(struct daemon *d)
+{
+	int	stream_index;
+
+	for (stream_index = 0; stream_index < AUDIO_MAX; stream_index++) {
+		if (d->audio.streams[stream_index].used && d->audio.streams[stream_index].pid != 0)
+			audio_stop(&d->audio.streams[stream_index]);
+	}
+}
+
+/* D1.6: connect answers once the virtual_oss device exists. */
+static void
+hold_for_audio(struct daemon *d, struct client *c, int id, const bdaddr_t *address)
+{
+
+	if (inflight_add(&d->pending, INFLIGHT_AUDIO, id, c, address, 0, now_mono()) < 0)
+		reply(d, c, proto_ok(id));
+}
+
+/* Answers every connect held for address: ok when failure is NULL, else audio_unavailable. */
+static void
+answer_audio(struct daemon *d, const bdaddr_t *address, const char *failure)
+{
+	struct inflight	*waiting;
+
+	while ((waiting = inflight_take(&d->pending, INFLIGHT_AUDIO, address)) != NULL) {
+		if (!client_alive(d, waiting->client))
+			continue;
+		if (failure == NULL)
+			reply(d, waiting->client, proto_ok(waiting->id));
+		else
+			reply(d, waiting->client, proto_error(waiting->id, "audio_unavailable", failure));
+	}
+}
+
+static int
+audio_ready(struct daemon *d, const bdaddr_t *address)
+{
+	struct audio_stream	*stream;
+	struct stat		 info;
+	char			 path[64];
+
+	stream = audio_find(&d->audio, address);
+	if (stream == NULL || stream->pid == 0 || stream->stopping)
+		return (0);
+	(void)snprintf(path, sizeof(path), "/dev/dsp_%s", stream->alias);
+	return (stat(path, &info) == 0);
+}
+
+static void
+audio_device_created(struct daemon *d, const char *cdev)
+{
+	struct audio_stream	*stream;
+
+	stream = audio_find_device(&d->audio, cdev);
+	if (stream == NULL || stream->pid == 0 || stream->stopping)
+		return;
+	syslog(LOG_INFO, "/dev/%s is ready", cdev);
+	answer_audio(d, &stream->address, NULL);
+	stream->announced = 1;
+	broadcast_audio(d, "audio_added", stream);
+}
+
+static void
+broadcast_audio(struct daemon *d, const char *event_name, const struct audio_stream *stream)
+{
+	char	 device[64];
+	char	*line;
+
+	(void)snprintf(device, sizeof(device), "/dev/dsp_%s", stream->alias);
+	line = proto_audio_event(event_name, &stream->address, device);
+	if (line != NULL) {
+		broadcast(d, line);
+		free(line);
+	}
 }
 
 /* C3.3. A failed read keeps the cached value. */
@@ -2168,6 +2394,7 @@ reconcile(struct daemon *d)
 
 	if (d->have_last && state_equal(&now, &d->last)) {
 		d->dirty = 0;
+		sync_audio(d);
 		return;
 	}
 
@@ -2176,6 +2403,7 @@ reconcile(struct daemon *d)
 	d->dirty = 0;
 
 	refresh_hci(d);
+	sync_audio(d);
 
 	line = proto_state_event(&d->last);
 	if (line != NULL) {
@@ -2407,6 +2635,15 @@ main(int argc, char *argv[])
 				continue;
 			}
 
+			if (ev->udata == &tag_audio) {
+				pid_t	child = (pid_t)ev->ident;
+				int	status;
+
+				if (waitpid(child, &status, WNOHANG) == child)
+					finish_audio(&d, child, status);
+				continue;
+			}
+
 			if (ev->udata == &tag_hci) {
 				int r = listen_drain(d.hci, on_completion, &d);
 
@@ -2454,6 +2691,8 @@ main(int argc, char *argv[])
 
 		free_dropped_clients(&d);
 	}
+
+	stop_all_audio(&d);
 
 	while (d.clients != NULL)
 		drop_client(&d, d.clients);
