@@ -1058,9 +1058,10 @@ test_scan_failed(void)
 static void
 test_audio_events(void)
 {
-	bdaddr_t	 address;
-	char		*added_line;
-	char		*removed_line;
+	struct proto_msg	 msg;
+	bdaddr_t		 address;
+	char			*added_line;
+	char			*removed_line;
 
 	printf("\nD1.7 audio_added and audio_removed\n");
 
@@ -1079,6 +1080,22 @@ test_audio_events(void)
 		eq(removed_line, "{\"event\":\"audio_removed\",\"address\":\"00:11:22:33:44:55\","
 		    "\"device\":\"/dev/dsp_Speaker\"}\n", "with address and device");
 	free(removed_line);
+
+	ok(decode_owned(proto_audio_event("audio_added", &address, "/dev/dsp_Speaker"), &msg) == 0,
+	    "the daemon's audio_added decodes");
+	ok(msg.has_audio, "it carries the audio fields");
+	ok(bdaddr_same(&msg.audio.address, &address), "with the address");
+	eq(msg.audio.device, "/dev/dsp_Speaker", "and the device");
+
+	ok(decode_owned(proto_audio_event("audio_removed", &address, "/dev/dsp_Speaker"), &msg) == 0,
+	    "the daemon's audio_removed decodes");
+	ok(msg.has_audio, "it carries the audio fields too");
+
+	rejects_msg("{\"event\":\"audio_added\",\"address\":\"00:11:22:33:44:55\"}", "audio_added without device");
+	rejects_msg("{\"event\":\"audio_added\",\"address\":\"00:11:22:33:44:55\",\"device\":\"\"}",
+	    "audio_added with an empty device");
+	rejects_msg("{\"event\":\"audio_added\",\"address\":\"nope\",\"device\":\"/dev/dsp_Speaker\"}",
+	    "audio_added with a bad address");
 }
 
 int

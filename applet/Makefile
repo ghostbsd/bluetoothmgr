@@ -12,6 +12,7 @@ MAN=
 .PATH:		${.CURDIR}/src ${.CURDIR}/../common
 
 SRCS=		main.c \
+		pulse.c \
 		ipc_client.c \
 		linebuf.c \
 		proto.c \
@@ -21,8 +22,10 @@ SRCS=		main.c \
 
 APPLET_CFLAGS!=	pkg-config --cflags libmatepanelapplet-4.0
 APPLET_LIBS!=	pkg-config --libs libmatepanelapplet-4.0
+PULSE_CFLAGS!=	pkg-config --cflags libpulse-mainloop-glib
+PULSE_LIBS!=	pkg-config --libs libpulse-mainloop-glib
 
-CFLAGS+=	${APPLET_CFLAGS}
+CFLAGS+=	${APPLET_CFLAGS} ${PULSE_CFLAGS}
 CFLAGS+=	-I${.CURDIR}/../common
 CFLAGS+=	-I${.CURDIR}/../lib/libbtmgr
 # proto.c includes daemon/src/state.h. See PLAN.md: common should not depend
@@ -35,7 +38,7 @@ CFLAGS+=	-Wall -Wextra
 # whole variable and silently drop the pkg-config flags above.
 CFLAGS+=	${BTMGR_CFLAGS}
 
-LDADD+=		${APPLET_LIBS} -L/usr/local/lib -ljansson -lbluetooth
+LDADD+=		${APPLET_LIBS} ${PULSE_LIBS} -L/usr/local/lib -ljansson -lbluetooth
 
 # The panel finds an applet by this file, not by the module, so installing the
 # module alone leaves nothing in "Add to Panel".
