@@ -427,6 +427,21 @@ read_found_device(json_t *obj, struct proto_found_device *out)
 	return (0);
 }
 
+static int
+read_audio(json_t *obj, struct proto_audio *out)
+{
+	const char	*address;
+
+	address = string_without_nul(json_object_get(obj, "address"));
+	if (address == NULL || !bt_aton(address, &out->address))
+		return (-1);
+
+	if (read_text(obj, "device", out->device, sizeof(out->device)) != 0 || out->device[0] == '\0')
+		return (-1);
+
+	return (0);
+}
+
 int
 proto_parse_msg(const char *line, size_t len, struct proto_msg *out)
 {
@@ -566,6 +581,14 @@ proto_parse_msg(const char *line, size_t len, struct proto_msg *out)
 			return (-1);
 		}
 		out->has_found_device = 1;
+	}
+
+	if (strcmp(out->event_name, "audio_added") == 0 || strcmp(out->event_name, "audio_removed") == 0) {
+		if (read_audio(root, &out->audio) != 0) {
+			json_decref(root);
+			return (-1);
+		}
+		out->has_audio = 1;
 	}
 
 	/* B7.2. The detail shares the reply's field. */

@@ -14,7 +14,7 @@ SUBDIR=		lib \
 
 SUBDIR_PARALLEL=
 
-APPLET_INCS!=	pkg-config --cflags libmatepanelapplet-4.0
+APPLET_INCS!=	pkg-config --cflags libmatepanelapplet-4.0 libpulse-mainloop-glib
 ANALYZE_INCS=	-Ilib/libbtmgr -Icommon -Idaemon/src -I/usr/local/include \
 		${APPLET_INCS}
 ANALYZE_SRCS!=	echo lib/libbtmgr/*.c common/*.c daemon/src/*.c \

@@ -161,7 +161,7 @@ Every frontend sits on this, so the backend finishes before any GUI starts.
 - [ ] `device_added` and `device_removed` events on store changes (B7)
 - [ ] `pairing_progress` events for the A6 stage transitions (B7)
 - [x] Decode `devices` in `proto_parse_msg()`, as `connections` and `adapter` already are
-- [ ] A per-uid client cap, since the A5.1 socket mode lets any local user fill the global one
+- [ ] A per-uid client cap, since the A5.1 socket mode lets any local user fill the global o
 - [ ] Manual test by maintainer
 
 ## M4: Audio integration
@@ -170,9 +170,10 @@ Every frontend sits on this, so the backend finishes before any GUI starts.
 - [x] Start a `virtual_oss` per audio device on `connect`, and stop it on disconnect (D1.3 to D1.5)
 - [x] `audio_unavailable` when `virtual_oss` cannot start (D1.6)
 - [x] `audio_added` and `audio_removed` events (D1.7)
-- [ ] Applet: on `audio_added`, load the device into PulseAudio, since PulseAudio does not detect CUSE devices (D2.1)
-- [ ] Applet: volume via null-sink plus loopback, and make it the default output (D2.1)
-- [ ] Applet: on `audio_removed`, unload the output (D2.2)
+- [x] Applet: on `audio_added`, load the device into PulseAudio, since PulseAudio does not detect CUSE devices (D2.1)
+- [x] Applet: volume via null-sink plus loopback, and make it the default output (D2.1)
+- [x] Applet: on `audio_removed`, unload the output (D2.2)
+- [ ] AVRCP absolute volume, so the desktop volume follows the speaker's buttons
 - [ ] Revisit the system `rc.d/virtual_oss` service once the desktop has its own sound library
 - [ ] Verified: the whole audio journey reproduced with no manual steps
 - [ ] Manual test by maintainer
