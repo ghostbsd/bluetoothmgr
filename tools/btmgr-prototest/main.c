@@ -250,6 +250,19 @@ test_scalars(void)
 	rejects("{\"id\":3,\"cmd\":\"set_discoverable\",\"on\":1}",
 	    "bad_json", "on must be a boolean, not 1");
 
+	/* B4.10 */
+	ok(parse("{\"id\":3,\"cmd\":\"remove\",\"force\":true}",
+	    &cmd, code, sizeof(code)) == 0 && cmd.has_force && cmd.force == 1,
+	    "force true parses");
+	ok(parse("{\"id\":3,\"cmd\":\"remove\",\"force\":false}",
+	    &cmd, code, sizeof(code)) == 0 && cmd.has_force && cmd.force == 0,
+	    "force false parses");
+	ok(parse("{\"id\":3,\"cmd\":\"remove\"}",
+	    &cmd, code, sizeof(code)) == 0 && !cmd.has_force,
+	    "a request without force has none");
+	rejects("{\"id\":3,\"cmd\":\"remove\",\"force\":1}",
+	    "bad_json", "force must be a boolean, not 1");
+
 	/*
 	 * The range check lives in the handler, not here, because the limit is
 	 * about Write_Scan_Enable rather than about the wire format. Parsing a
@@ -437,6 +450,8 @@ round_trip(const struct proto_cmd *sent, const char *what)
 	    got.timeout == sent->timeout &&
 	    got.has_on == sent->has_on &&
 	    got.on == sent->on &&
+	    got.has_force == sent->has_force &&
+	    got.force == sent->force &&
 	    got.has_pin == sent->has_pin &&
 	    got.has_device_name == sent->has_device_name &&
 	    got.has_action == sent->has_action &&
@@ -500,6 +515,15 @@ test_encode(void)
 	cmd.has_address = 1;
 	(void)bt_aton("aa:bb:cc:11:22:02", &cmd.address);
 	round_trip(&cmd, "connect with an address");
+
+	memset(&cmd, 0, sizeof(cmd));
+	cmd.id = 6;
+	(void)strlcpy(cmd.name, "remove", sizeof(cmd.name));
+	cmd.has_address = 1;
+	(void)bt_aton("aa:bb:cc:11:22:02", &cmd.address);
+	cmd.has_force = 1;
+	cmd.force = 1;
+	round_trip(&cmd, "remove with force");
 
 	memset(&cmd, 0, sizeof(cmd));
 	cmd.id = 5;

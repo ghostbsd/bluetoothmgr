@@ -33,6 +33,7 @@ audio_spawn(const char *alias)
 	sigset_t			 default_signals;
 	char				 playback[64];
 	char				 device[64];
+	char				 mixer[64];
 	char				*argv[24];
 	char				*envp[1];
 	pid_t				 pid;
@@ -41,6 +42,7 @@ audio_spawn(const char *alias)
 
 	(void)snprintf(playback, sizeof(playback), "/dev/bluetooth/%s", alias);
 	(void)snprintf(device, sizeof(device), "dsp_%s", alias);
+	(void)snprintf(mixer, sizeof(mixer), "mixer_%s", alias);
 
 	/* D1.3: 16-bit, the only format the Bluetooth backend takes. */
 	argc = 0;
@@ -64,6 +66,8 @@ audio_spawn(const char *alias)
 	argv[argc++] = playback;
 	argv[argc++] = (char *)"-d";
 	argv[argc++] = device;
+	argv[argc++] = (char *)"-T";
+	argv[argc++] = mixer;
 	argv[argc] = NULL;
 	envp[0] = NULL;
 

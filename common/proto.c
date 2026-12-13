@@ -659,6 +659,9 @@ proto_encode_cmd(const struct proto_cmd *cmd)
 	if (cmd->has_on &&
 	    json_object_set_new(obj, "on", json_boolean(cmd->on)) != 0)
 		goto fail;
+	if (cmd->has_force &&
+	    json_object_set_new(obj, "force", json_boolean(cmd->force)) != 0)
+		goto fail;
 	if (cmd->has_pin && set_string(obj, "pin", cmd->pin) != 0)
 		goto fail;
 	if (cmd->has_action && set_string(obj, "action",
@@ -918,6 +921,14 @@ proto_parse_cmd(const char *line, size_t length, struct proto_cmd *command,
 			goto bad;
 		command->on = json_is_true(value) ? 1 : 0;
 		command->has_on = 1;
+	}
+
+	value = json_object_get(root, "force");
+	if (value != NULL) {
+		if (!json_is_boolean(value))
+			goto bad;
+		command->force = json_is_true(value) ? 1 : 0;
+		command->has_force = 1;
 	}
 
 	value = json_object_get(root, "action");

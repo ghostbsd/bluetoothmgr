@@ -16,7 +16,6 @@
 
 #include "ipc_client.h"
 #include "proto.h"
-#include "pulse.h"
 
 /* Breathing room so the icon does not touch the panel edges. */
 #define	ICON_PADDING	4
@@ -45,7 +44,6 @@ struct applet_ui {
 	MatePanelApplet		*applet;
 	GtkWidget		*icon;
 	struct btmgr_ipc	*conn;
-	struct pulse		*pulse;
 	guint			 watch;		/* fd source, 0 when none */
 	guint			 retry;		/* timer source, 0 when none */
 	guint			 expiry;	/* get_state deadline, 0 = none */
@@ -202,9 +200,6 @@ disconnect(struct applet_ui *ui, const char *why)
 	ui->probe_failed = 0;
 	ui->got_state = 0;
 
-	/* The daemon stops every virtual_oss when it exits, and replays the rest when we return. */
-	pulse_remove_all(ui->pulse);
-
 	set_state(ui, APPLET_ABSENT, why);
 
 	if (ui->retry == 0)
@@ -298,14 +293,6 @@ on_event(const struct proto_msg *event, void *data)
 {
 	struct applet_ui	*ui = data;
 	enum applet_state	 state;
-
-	if (event->has_audio) {
-		if (strcmp(event->event_name, "audio_added") == 0)
-			pulse_add_output(ui->pulse, &event->audio.address, event->audio.device);
-		else
-			pulse_remove_output(ui->pulse, &event->audio.address);
-		return;
-	}
 
 	if (!event->has_state)
 		return;
@@ -454,7 +441,6 @@ on_destroy(GtkWidget *widget, gpointer data)
 		g_source_remove(ui->renew);
 	if (ui->conn != NULL)
 		btmgr_ipc_close(ui->conn);
-	pulse_close(ui->pulse);
 
 	g_free(ui);
 }
@@ -472,7 +458,6 @@ applet_fill(MatePanelApplet *applet, const gchar *iid, gpointer data)
 
 	ui = g_new0(struct applet_ui, 1);
 	ui->applet = applet;
-	ui->pulse = pulse_open();
 	ui->icon = gtk_image_new_from_icon_name(state_icon(APPLET_ABSENT),
 	    GTK_ICON_SIZE_MENU);
 

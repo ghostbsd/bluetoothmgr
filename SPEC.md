@@ -28,7 +28,8 @@ the contract, and the platform constraints that contract rests on.
   re-emit the file in full.
 - **A0.4** Content the daemon did not write must be preserved, including
   comments, blank lines, ordering, and records for devices BluetoothMgr does not
-  manage.
+  manage. The only exceptions are `remove` with `force` (B4.10) and `adopt`
+  (B4.11).
 - **A0.5** The daemon must not write a file if the re-emitted content is
   byte-identical to what is already on disk.
 - **A0.6** The daemon must not change the mode or ownership of an existing
@@ -286,11 +287,13 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 | `connect` | `address` | |
 | `disconnect` | `address` | |
 | `pair` | `address`, `pin`, `name` | Executes A6 in full |
-| `remove` | `address` | Drops the `hcsecd.conf` block, the hosts alias and the store entry. Refused with `powered_off` while the adapter is powered off. A connected or connecting device is refused with `busy` |
+| `remove` | `address`, `force` | Drops the `hcsecd.conf` block, the hosts alias and the store entry. Refused with `powered_off` while the adapter is powered off. A connected or connecting device is refused with `busy`. See B4.10 |
+| `adopt` | `address` | Takes over a device BluetoothMgr does not manage. See B4.11 |
 | `set_power` | `on` | See A8.5 |
 | `set_discoverable` | `timeout` or `on` | `timeout` 0 means off, and must be 0..3600. A request with neither field is `bad_json` |
 | `set_alias` | `address`, `alias` | Subject to A2.3 |
 | `set_trusted` | `address`, `trusted` | Store only, no HCI effect |
+| `set_latency` | `address`, `latency` | The user's sound delay correction for an audio device, in milliseconds. See B4.12 |
 | `confirm` | `address`, `accept` | Answers a `pairing_confirm` event (C5.5) |
 
 - **B4.1** A request refused per A5.3 must get error `not_permitted`.
@@ -304,9 +307,9 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 - **B4.6** A `pin` containing `"`, `\`, a C0 control or DEL must be refused. The
   daemon must not log a PIN.
 - **B4.7** While a pairing is parked, between A6 step 5 and step 6, the daemon
-  must refuse `pair`, `remove`, `set_alias`, `set_trusted` and `set_power` with
-  `busy`. `get_state`, `scan`, `connect`, `disconnect`, `set_discoverable` and
-  `confirm` must remain available.
+  must refuse `pair`, `remove`, `adopt`, `set_alias`, `set_trusted`,
+  `set_latency` and `set_power` with `busy`. `get_state`, `scan`, `connect`,
+  `disconnect`, `set_discoverable` and `confirm` must remain available.
 - **B4.8** The reply to a `scan` start must follow the controller's
   `Command_Status` for `Inquiry`: `ok` for status 0, `busy` for Command
   Disallowed, `io_error` for any other status, and `timeout` if none arrives.
@@ -318,6 +321,21 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
   Disallowed, `io_error` for any other status, and `timeout` if none arrives.
   `scanning` must become false on `ok`. A `scan` arriving while a stop awaits
   its status must be refused with `busy`.
+- **B4.10** `remove` for a device whose `hcsecd.conf` block BluetoothMgr did
+  not write must be refused with `not_permitted`, unless `force` is true. With
+  `force` true, the daemon must remove that block and the hosts record of that
+  address, then reload `hcsecd`. `force` is optional and must be a JSON
+  boolean.
+- **B4.11** `adopt` must mark the device's `hcsecd.conf` block as written by
+  BluetoothMgr (A1.3.3), keep its `key` and `pin`, add the device to
+  `devices.json`, then reload `hcsecd`. It must add a hosts alias only when the
+  address has no hosts record. A device with no block must be refused with
+  `not_found`. A device BluetoothMgr already manages must get `ok`, and no file
+  may be written.
+- **B4.12** `set_latency` must store `latency` for the device in
+  `devices.json`. `latency` must be an integer from -2000 to 2000. A request
+  without it, or with a value outside that range, is `bad_json`. A device that
+  is not in `devices.json` must be refused with `not_found`.
 
 ## B5. State object
 
@@ -342,7 +360,9 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
       "class": "28:04:3c",
       "connected": false,
       "paired": true,
+      "managed": true,
       "trusted": true,
+      "latency": 0,
       "rssi": null
     }
   ]
@@ -355,6 +375,12 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
   `headphones`, `speaker`, `keyboard`, `mouse`, `phone`, `computer`, `av`,
   `unknown`.
 - **B5.4** `rssi` is `null` unless the device was seen in the current scan.
+- **B5.5** `devices` must hold every device in `devices.json` and every device
+  with a block in `hcsecd.conf`, except the default entry (A1.2.1).
+- **B5.6** `managed` is false for a device whose `hcsecd.conf` block
+  BluetoothMgr did not write, and true for every other device.
+- **B5.7** `latency` is the value last stored with `set_latency`, and 0 for a
+  device that never had one.
 
 ## B6. Error codes
 
@@ -365,7 +391,7 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 | `missing_cmd` | The request has no `cmd` |
 | `not_found` | Unknown request, or unknown address |
 | `bad_address` | `address` is not a valid address |
-| `not_permitted` | Peer failed the A5.3 check, or the `hcsecd.conf` block was not written by BluetoothMgr (A0.4) |
+| `not_permitted` | Peer failed the A5.3 check, or the `hcsecd.conf` block was not written by BluetoothMgr and `force` was not set (B4.10) |
 | `no_adapter` | No adapter present |
 | `powered_off` | The adapter is present but powered off |
 | `busy` | Another operation in flight |
@@ -402,6 +428,8 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 - **B7.3** After a scan ends, the daemon must send `Remote_Name_Request`
   for each device the scan found, one at a time. When a name arrives, it must
   send `device_found` again for that address, carrying `name`, sanitised per B1.4.
+  When a request fails or times out, the daemon must ask that device again,
+  after the other devices have had their turn, up to three requests per device.
 
 ---
 
@@ -462,7 +490,8 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 - **D1.3** On `connect` of an audio device, the daemon must start a
   `virtual_oss` for it, playing to `/dev/bluetooth/<alias>` with the alias
   from A2, at 16-bit.
-- **D1.4** That `virtual_oss` must create the device `/dev/dsp_<alias>`.
+- **D1.4** That `virtual_oss` must create the device `/dev/dsp_<alias>`, and
+  the mixer `/dev/mixer_<alias>` for its volume.
 - **D1.5** When the audio device disconnects, the daemon must stop its
   `virtual_oss`.
 - **D1.6** If `virtual_oss` cannot start, `connect` must fail with
@@ -470,9 +499,21 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 - **D1.7** The daemon must send `audio_added` once `/dev/dsp_<alias>` exists,
   and `audio_removed` once its `virtual_oss` has stopped. A client whose lease
   starts must receive `audio_added` for every device already announced.
+- **D1.8** The daemon must start the `virtual_oss` of an audio device with that
+  device's `latency` (B5.7) as its extra output delay, the `-y` option.
+- **D1.9** When `set_latency` changes the `latency` of a device whose
+  `virtual_oss` is running, the daemon must apply the new value to it without
+  stopping it.
 
 ## D2. Desktop
 
-- **D2.1** On `audio_added`, the applet must add the device to PulseAudio as an
-  output with working volume, and make it the default.
-- **D2.2** On `audio_removed`, the applet must remove that output.
+- **D2.1** The applet must not add, remove or select sound outputs. The sound
+  server must find `/dev/dsp_<alias>` and its mixer by itself.
+
+## D3. Service record
+
+- **D3.1** While it runs, the daemon must keep an Audio Source record
+  registered with `sdpd`, for every adapter, with L2CAP PSM 25 and AVDTP
+  version 1.3.
+- **D3.2** If the record cannot be registered, the daemon must keep running
+  without it.

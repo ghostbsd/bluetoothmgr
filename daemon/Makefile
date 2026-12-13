@@ -24,6 +24,7 @@ SRCS=		main.c \
 		session.c \
 		devd.c \
 		audio.c \
+		sdprecord.c \
 		memcheck.c
 
 LIBBTMGR_DIR=	${.CURDIR}/../lib/libbtmgr
@@ -42,7 +43,7 @@ CFLAGS+=	${BTMGR_CFLAGS}
 # -lutil for pidfile(3), which both writes the pidfile rc.subr expects and
 # locks out a second daemon.
 LDADD=		${LIBBTMGR_DIR}/libbtmgr.a -L/usr/local/lib -ljansson \
-		-lbluetooth -lutil
+		-lbluetooth -lsdp -lutil
 DPADD=		${LIBBTMGR_DIR}/libbtmgr.a
 
 PREFIX?=	/usr/local

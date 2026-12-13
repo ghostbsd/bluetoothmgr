@@ -1,7 +1,7 @@
 #!/bin/sh
 #
 # PROVIDE: bluetoothmgrd
-# REQUIRE: DAEMON hcsecd
+# REQUIRE: DAEMON hcsecd sdpd
 # KEYWORD: nojail shutdown suspend resume
 #
 # bluetoothmgrd_enable="YES"

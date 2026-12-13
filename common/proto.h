@@ -66,6 +66,8 @@ struct proto_cmd {
 	enum proto_action action;
 	int		has_duration;
 	int		duration;
+	int		has_force;
+	int		force;
 
 	/* From the client's scan. Without it A2 aliases everything bt-xxxxxx. */
 	int		has_device_name;

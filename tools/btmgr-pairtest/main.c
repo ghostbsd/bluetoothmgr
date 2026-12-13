@@ -568,6 +568,7 @@ test_remove(const char *scratch)
 	char			 err[SAFEFILE_ERRLEN];
 	char			*hosts_after, *secd_after, *secd_mine;
 	char			*hosts_before, *hosts_refused, *store_before, *store_refused;
+	char			*hosts_forced;
 
 	printf("\nremove\n");
 
@@ -582,7 +583,7 @@ test_remove(const char *scratch)
 	    1000, &report) == PAIR_DONE, "a device is paired");
 	fake.reloads = 0;
 
-	ok(pairing_remove(&paths, &ops, speaker_address, &report) == PAIR_DONE,
+	ok(pairing_remove(&paths, &ops, speaker_address, 0, &report) == PAIR_DONE,
 	    "remove succeeds");
 	eq(report.trace, "hosts,store,secd,reload", "in that order");
 	ok(fake.reloads == 1, "with one reload");
@@ -610,7 +611,7 @@ test_remove(const char *scratch)
 	    SAFEFILE_ERROR, "a hand-written block is in place");
 	hosts_before = slurp(paths.hosts);
 	store_before = slurp(paths.store);
-	ok(pairing_remove(&paths, &ops, speaker_address, &report) ==
+	ok(pairing_remove(&paths, &ops, speaker_address, 0, &report) ==
 	    PAIR_REFUSED, "remove refuses it");
 	secd_mine = slurp(paths.hcsecd);
 	hosts_refused = slurp(paths.hosts);
@@ -623,6 +624,21 @@ test_remove(const char *scratch)
 	free(hosts_refused);
 	free(store_before);
 	free(store_refused);
+
+	/* B4.10: with force the hand-written block goes, and hcsecd reloads. */
+	fake.reloads = 0;
+	ok(pairing_remove(&paths, &ops, speaker_address, 1, &report) ==
+	    PAIR_DONE, "remove with force succeeds");
+	ok(fake.reloads == 1, "with one reload");
+	ok(!pairing_is_paired(&paths, speaker_address),
+	    "and the hand-written block is gone");
+	hosts_forced = slurp(paths.hosts);
+	eq(hosts_forced, hosts_seed, "and hosts is back to its seed bytes");
+	free(hosts_forced);
+	store = store_load(&paths);
+	ok(store != NULL && !store_has(store, speaker_address),
+	    "and the store entry is gone");
+	store_free(store);
 }
 
 /* A6.7: a paired device is refused before any file is written. */

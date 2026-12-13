@@ -40,6 +40,7 @@
 #include "audio.h"
 #include "listen.h"
 #include "proto.h"
+#include "sdprecord.h"
 #include "session.h"
 #include "state.h"
 #include "storefile.h"
@@ -98,6 +99,7 @@
 
 /* A device that is out of range answers with a page timeout, about 5 s. */
 #define	NAME_TIMEOUT_SEC	15
+#define	NAME_TRIES_MAX		3	/* B7.3 */
 
 /* The inquiry a pair runs for a device no scan has seen. It stops when the device answers. */
 #define	PAIR_INQUIRY_SEC	10
@@ -114,7 +116,7 @@ struct seen_device {
 	uint8_t		address[BTMGR_ADDRESS_LEN];
 	uint8_t		device_class[NG_HCI_CLASS_SIZE];
 	char		name[BTMGR_NAME_SIZE];	/* empty until B7.3 resolves it */
-	int		name_asked;
+	int		name_tries;	/* name requests sent so far */
 	uint8_t		page_scan_rep_mode;
 	uint8_t		page_scan_mode;
 	uint16_t	clock_offset;
@@ -158,6 +160,7 @@ struct daemon {
 	struct state	 last;		/* last snapshot sent to clients */
 	struct adapter_cache adapter_cache;
 	struct store	*store;		/* A4, NULL until loaded */
+	void		*sdp_session;	/* holds the Audio Source record (D3.1) */
 	int		 have_last;
 	int		 dirty;
 	struct btmgr_paths paths;	/* where the config files are */
@@ -1084,11 +1087,12 @@ do_remove(struct daemon *d, struct client *c, const struct proto_cmd *cmd)
 	}
 
 	switch (pairing_remove(&d->paths, &ops, (const uint8_t *)&cmd->address,
-	    &report)) {
+	    cmd->has_force && cmd->force, &report)) {
 	case PAIR_DONE:
 		load_store(d);
 		d->dirty = 1;
-		syslog(LOG_INFO, "device removed by uid %d", (int)c->uid);
+		syslog(LOG_INFO, "device removed by uid %d%s", (int)c->uid,
+		    cmd->has_force && cmd->force ? ", forced" : "");
 		reply(d, c, proto_ok(cmd->id));
 		return;
 	case PAIR_REFUSED:
@@ -1703,8 +1707,8 @@ remember_seen(struct daemon *d, const struct listen_report *r)
 		memset(entry, 0, sizeof(*entry));
 		memcpy(entry->address, &r->address, BTMGR_ADDRESS_LEN);
 	} else if (entry->name[0] == '\0') {
-		/* Seen again with no name yet: worth another try. */
-		entry->name_asked = 0;
+		/* Seen again with no name yet: worth another round. */
+		entry->name_tries = 0;
 	}
 
 	memcpy(entry->device_class, r->device_class, NG_HCI_CLASS_SIZE);
@@ -1748,8 +1752,8 @@ seen_name(const struct daemon *d, const uint8_t *address)
 static void
 ask_next_name(struct daemon *d)
 {
-	struct seen_device	*entry;
-	int			 i;
+	struct seen_device	*entry, *candidate;
+	int			 seen_index;
 
 	if (d->naming_until != 0 || d->pair_naming.inquiring)
 		return;
@@ -1776,20 +1780,26 @@ ask_next_name(struct daemon *d)
 	if (!d->last.powered || d->scanning || d->pairing.state.active)
 		return;
 
-	for (i = 0; i < d->seen_count; i++) {
-		entry = &d->seen[i];
-		if (entry->name_asked)
+	/* The nameless device asked the fewest times goes next. */
+	entry = NULL;
+	for (seen_index = 0; seen_index < d->seen_count; seen_index++) {
+		candidate = &d->seen[seen_index];
+		if (candidate->name[0] != '\0' || candidate->name_tries >= NAME_TRIES_MAX)
 			continue;
-		entry->name_asked = 1;
-		if (btmgr_remote_name_start(d->last.adapter.node,
-		    (const bdaddr_t *)entry->address, entry->page_scan_rep_mode,
-		    entry->page_scan_mode, entry->clock_offset) < 0) {
-			syslog(LOG_INFO, "remote name request: %m");
-			continue;
-		}
-		memcpy(d->naming_address, entry->address, BTMGR_ADDRESS_LEN);
-		d->naming_until = now_mono() + NAME_TIMEOUT_SEC;
+		if (entry == NULL || candidate->name_tries < entry->name_tries)
+			entry = candidate;
+	}
+	if (entry == NULL)
 		return;
+
+	entry->name_tries++;
+	memcpy(d->naming_address, entry->address, BTMGR_ADDRESS_LEN);
+	d->naming_until = now_mono() + NAME_TIMEOUT_SEC;
+	if (btmgr_remote_name_start(d->last.adapter.node, (const bdaddr_t *)entry->address,
+	    entry->page_scan_rep_mode, entry->page_scan_mode, entry->clock_offset) < 0) {
+		/* Expired at once, so the tick moves on to the next device. */
+		syslog(LOG_INFO, "remote name request: %m");
+		d->naming_until = now_mono();
 	}
 }
 
@@ -2576,6 +2586,8 @@ main(int argc, char *argv[])
 
 	syslog(LOG_INFO, "started, socket %s", SOCKET_PATH);
 
+	d.sdp_session = source_record_register();
+
 	/* Prime the state before the first client can ask for it. */
 	load_store(&d);
 	reconcile(&d);
@@ -2731,6 +2743,7 @@ main(int argc, char *argv[])
 	}
 
 	stop_all_audio(&d);
+	source_record_remove(d.sdp_session);
 
 	while (d.clients != NULL)
 		drop_client(&d, d.clients);

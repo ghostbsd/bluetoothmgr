@@ -166,7 +166,7 @@ pairing_is_paired(const struct btmgr_paths *paths, const uint8_t *address)
 
 enum pair_result
 pairing_remove(const struct btmgr_paths *paths, const struct pair_ops *ops,
-    const uint8_t *address, struct pair_report *report)
+    const uint8_t *address, int force, struct pair_report *report)
 {
 	struct hcsecd_db	*secd = NULL;
 	struct hosts_db		*hosts = NULL;
@@ -188,7 +188,7 @@ pairing_remove(const struct btmgr_paths *paths, const struct pair_ops *ops,
 	text = NULL;
 	if (secd == NULL)
 		goto out;
-	secd_result = hcsecd_remove(secd, address, 0);
+	secd_result = hcsecd_remove(secd, address, force);
 	if (secd_result == HCSECD_KEPT || secd_result == HCSECD_REFUSED) {
 		trace_step(report, "secd-refused");
 		set_detail(report, "the block was not written by BluetoothMgr");
@@ -199,14 +199,14 @@ pairing_remove(const struct btmgr_paths *paths, const struct pair_ops *ops,
 		goto out;
 
 	/* hcsecd.conf is written last, so a failed step leaves the device paired and a retry finishes. */
-	/* Only an alias we wrote goes; the user's own record stays (A0.4). */
+	/* Only an alias we wrote goes, unless forced (B4.10). */
 	text = safefile_read(paths->hosts, NULL);
 	if (text != NULL) {
 		hosts = hosts_parse(text);
 		free(text);
 		text = NULL;
 		if (hosts == NULL ||
-		    hosts_remove(hosts, address, 0) == HOSTS_ERROR)
+		    hosts_remove(hosts, address, force) == HOSTS_ERROR)
 			goto out;
 		text = hosts_emit(hosts, NULL);
 		if (text == NULL || write_text(paths, paths->hosts,
