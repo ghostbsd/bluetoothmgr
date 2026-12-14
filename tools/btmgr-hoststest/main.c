@@ -371,6 +371,13 @@ test_remove(void)
 	eq(out, real_file, "and the file returns to exactly what it was");
 	free(out);
 	hosts_free(db);
+
+	/* A hand-edited file can hold an address twice. */
+	db = hosts_parse("06:05:04:03:02:01\tfirst\n06:05:04:03:02:01\tsecond\n");
+	ok(hosts_remove(db, fresh, 0) == HOSTS_KEPT, "two hand-written records are both kept");
+	ok(hosts_remove(db, fresh, 1) == HOSTS_CHANGED, "force removes an address the file holds twice");
+	ok(hosts_alias_for(db, fresh) == NULL, "and no record of it is left");
+	hosts_free(db);
 }
 
 /*

@@ -378,6 +378,11 @@ test_remove(void)
 {
 	struct hcsecd_db	*db;
 	char			*out;
+	const char		*twice =
+	    "device {\n\tbdaddr\taa:bb:cc:11:22:02;\n\tname\t\"first\";\n"
+	    "\tpin\tnopin;\n}\n"
+	    "device {\n\tbdaddr\taa:bb:cc:11:22:02;\n\tname\t\"second\";\n"
+	    "\tpin\tnopin;\n}\n";
 
 	printf("\nhcsecd_remove\n");
 
@@ -419,6 +424,16 @@ test_remove(void)
 	ok(has(out, "\"Default entry\""), "while the default entry stays");
 	ok(has(out, "00:01:02:03:04:05"), "and the other Dummy stays");
 	free(out);
+	hcsecd_free(db);
+
+	/* A hand-edited file can hold an address twice. */
+	db = hcsecd_parse(twice);
+	ok(hcsecd_remove(db, speaker_address, 0) == HCSECD_KEPT,
+	    "one block we did not author keeps both");
+	ok(!hcsecd_dirty(db), "and nothing is dropped");
+	ok(hcsecd_remove(db, speaker_address, 1) == HCSECD_CHANGED,
+	    "force removes an address the file holds twice");
+	ok(!hcsecd_has_block(db, speaker_address), "and no block of it is left");
 	hcsecd_free(db);
 }
 

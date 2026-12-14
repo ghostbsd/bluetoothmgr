@@ -429,7 +429,8 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
   for each device the scan found, one at a time. When a name arrives, it must
   send `device_found` again for that address, carrying `name`, sanitised per B1.4.
   When a request fails or times out, the daemon must ask that device again,
-  after the other devices have had their turn, up to three requests per device.
+  after the other devices have had their turn, up to three requests per device
+  for that scan.
 
 ---
 

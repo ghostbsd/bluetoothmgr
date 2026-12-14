@@ -1114,6 +1114,8 @@ test_audio_events(void)
 	ok(decode_owned(proto_audio_event("audio_removed", &address, "/dev/dsp_Speaker"), &msg) == 0,
 	    "the daemon's audio_removed decodes");
 	ok(msg.has_audio, "it carries the audio fields too");
+	ok(bdaddr_same(&msg.audio.address, &address), "with the address too");
+	eq(msg.audio.device, "/dev/dsp_Speaker", "and the device too");
 
 	rejects_msg("{\"event\":\"audio_added\",\"address\":\"00:11:22:33:44:55\"}", "audio_added without device");
 	rejects_msg("{\"event\":\"audio_added\",\"address\":\"00:11:22:33:44:55\",\"device\":\"\"}",

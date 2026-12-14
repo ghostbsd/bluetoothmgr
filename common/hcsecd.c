@@ -747,32 +747,43 @@ hcsecd_set(struct hcsecd_db *db, const uint8_t *address,
 	return (HCSECD_CHANGED);
 }
 
+static int
+is_block_of(const struct chunk *chunk, const uint8_t *address)
+{
+	return (chunk->kind == CHUNK_BLOCK && !chunk->deleted && chunk->parsed &&
+	    memcmp(chunk->address, address, 6) == 0);
+}
+
+/* A hand-edited file can hold an address twice, so every block of it goes. */
 enum hcsecd_result
 hcsecd_remove(struct hcsecd_db *db, const uint8_t *address, int force)
 {
-	struct chunk	*bl;
-	size_t		 i;
+	size_t	 chunk_index;
+	int	 block_count = 0;
 
 	if (memcmp(address, default_address, 6) == 0)
 		return (HCSECD_REFUSED);
 
-	bl = find_block(db, address);
-	if (bl == NULL)
-		return (HCSECD_UNCHANGED);
-	if (!bl->managed && !force)
-		return (HCSECD_KEPT);
-
-	bl->deleted = 1;
-	db->dirty = 1;
-
-	/* Take our marker with it. */
-	for (i = 1; i < db->n; i++) {
-		if (&db->c[i] != bl)
+	/* One block we did not write keeps them all, unless forced. */
+	for (chunk_index = 0; chunk_index < db->n; chunk_index++) {
+		if (!is_block_of(&db->c[chunk_index], address))
 			continue;
-		if (db->c[i - 1].is_marker && !db->c[i - 1].deleted)
-			db->c[i - 1].deleted = 1;
-		break;
+		if (!db->c[chunk_index].managed && !force)
+			return (HCSECD_KEPT);
+		block_count++;
 	}
+	if (block_count == 0)
+		return (HCSECD_UNCHANGED);
+
+	for (chunk_index = 0; chunk_index < db->n; chunk_index++) {
+		if (!is_block_of(&db->c[chunk_index], address))
+			continue;
+		db->c[chunk_index].deleted = 1;
+		/* Take our marker with it. */
+		if (chunk_index > 0 && db->c[chunk_index - 1].is_marker)
+			db->c[chunk_index - 1].deleted = 1;
+	}
+	db->dirty = 1;
 
 	return (HCSECD_CHANGED);
 }
