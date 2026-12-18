@@ -121,6 +121,7 @@ struct seen_device {
 	uint8_t		device_class[NG_HCI_CLASS_SIZE];
 	char		name[BTMGR_NAME_SIZE];	/* empty until B7.3 resolves it */
 	int		name_tries;	/* name requests sent so far */
+	int		found_in_scan;	/* the scan_number that found it last, 0 for none */
 	uint8_t		page_scan_rep_mode;
 	uint8_t		page_scan_mode;
 	uint16_t	clock_offset;
@@ -180,6 +181,7 @@ struct daemon {
 	struct client	*scan_client;
 	int		 scan_id;
 	int		 scan_duration;
+	int		 scan_number;		/* counts the scans, so B7.3 knows which one found a device */
 	time_t		 scan_status_until;	/* 0 when nothing is waiting */
 	int		 scan_stopping;
 	pid_t		 power_pid;		/* 0 when none is running */
@@ -279,6 +281,7 @@ static void	finish_audio(struct daemon *d, pid_t pid, int status);
 static void	stop_all_audio(struct daemon *d);
 static void	queue_audio_calls(struct daemon *d);
 static void	call_next_audio(struct daemon *d);
+static int	call_is_out(const struct daemon *d, const bdaddr_t *address);
 
 static void
 usage(void)
@@ -910,8 +913,7 @@ on_completion(const struct listen_report *r, void *arg)
 	}
 
 	/* D1.10: the call that is out has ended. A page to the next device would starve the audio of one that answered. */
-	if (r->kind == LISTEN_CONNECTION_COMPLETE && d->call_until != 0 &&
-	    bdaddr_same((const bdaddr_t *)d->call_queue[d->call_next - 1], &r->address)) {
+	if (r->kind == LISTEN_CONNECTION_COMPLETE && call_is_out(d, &r->address)) {
 		if (r->status == 0)
 			d->call_next = d->call_count;
 		call_next_audio(d);
@@ -1105,7 +1107,7 @@ do_remove(struct daemon *d, struct client *c, const struct proto_cmd *cmd)
 			return;
 		}
 	}
-	if (inflight_has(&d->pending, INFLIGHT_CONNECT, &cmd->address)) {
+	if (inflight_has(&d->pending, INFLIGHT_CONNECT, &cmd->address) || call_is_out(d, &cmd->address)) {
 		reply(d, c, proto_error(cmd->id, "busy",
 		    "the device is connecting; try again later"));
 		return;
@@ -1595,13 +1597,34 @@ queue_audio_calls(struct daemon *d)
 	if (d->store == NULL)
 		return;
 
+	/* The total, which can exceed what fits. */
 	address_count = store_addresses(d->store, addresses, BTMGR_MAX_DEVICES);
+	if (address_count > BTMGR_MAX_DEVICES)
+		address_count = BTMGR_MAX_DEVICES;
+
 	for (address_index = 0; address_index < address_count; address_index++) {
 		if (!audio_type(store_type(d->store, addresses[address_index])))
 			continue;
 		memcpy(d->call_queue[d->call_count], addresses[address_index], BTMGR_ADDRESS_LEN);
 		d->call_count++;
 	}
+}
+
+/* D1.10: the daemon's own call to this device is out. */
+static int
+call_is_out(const struct daemon *d, const bdaddr_t *address)
+{
+
+	return (d->call_until != 0 && bdaddr_same((const bdaddr_t *)d->call_queue[d->call_next - 1], address));
+}
+
+/* D1.10: a client's own call comes first. The call that is out ends by itself. */
+static void
+end_audio_calls(struct daemon *d)
+{
+
+	d->call_next = d->call_count;
+	d->call_until = 0;
 }
 
 /* D1.10: call the next device of the queue. One call at a time, as the controller pages one device at a time. */
@@ -1615,6 +1638,9 @@ call_next_audio(struct daemon *d)
 		address = (const bdaddr_t *)d->call_queue[d->call_next];
 		d->call_next++;
 
+		/* Removed since the queue was made. */
+		if (d->store == NULL || !store_has(d->store, (const uint8_t *)address))
+			continue;
 		/* A client's connect to the same device is the same call. */
 		if (is_connected(d, address) || inflight_has(&d->pending, INFLIGHT_CONNECT, address))
 			continue;
@@ -1801,6 +1827,9 @@ remember_seen(struct daemon *d, const struct listen_report *r)
 		entry->name_tries = 0;
 	}
 
+	/* The inquiry of a pair request is not a scan. */
+	if (d->scanning)
+		entry->found_in_scan = d->scan_number;
 	memcpy(entry->device_class, r->device_class, NG_HCI_CLASS_SIZE);
 	entry->page_scan_rep_mode = r->page_scan_rep_mode;
 	entry->page_scan_mode = r->page_scan_mode;
@@ -1875,6 +1904,9 @@ ask_next_name(struct daemon *d)
 	for (seen_index = 0; seen_index < d->seen_count; seen_index++) {
 		candidate = &d->seen[seen_index];
 		if (candidate->name[0] != '\0' || candidate->name_tries >= NAME_TRIES_MAX)
+			continue;
+		/* B7.3: only the devices the last scan found. */
+		if (candidate->found_in_scan == 0 || candidate->found_in_scan != d->scan_number)
 			continue;
 		if (entry == NULL || candidate->name_tries < entry->name_tries)
 			entry = candidate;
@@ -1966,6 +1998,7 @@ finish_scan_start(struct daemon *d, int status)
 
 	if (status == 0) {
 		d->scanning = 1;
+		d->scan_number++;
 		d->scan_until = now_mono() + d->scan_duration + SCAN_MARGIN_SEC;
 		d->dirty = 1;
 	}
@@ -2110,6 +2143,7 @@ handle_line(struct daemon *d, struct client *c, const char *line, size_t len)
 	}
 
 	if (strcmp(cmd.name, "pair") == 0) {
+		end_audio_calls(d);
 		do_pair(d, c, &cmd);
 		return;
 	}
@@ -2125,6 +2159,7 @@ handle_line(struct daemon *d, struct client *c, const char *line, size_t len)
 			    "connect requires address"));
 			return;
 		}
+		end_audio_calls(d);
 
 		/*
 		 * Park the request BEFORE sending, so a completion that

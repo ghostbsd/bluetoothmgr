@@ -507,7 +507,7 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
   stopping it.
 - **D1.10** When the daemon starts watching an adapter, it must call the
   paired audio devices that are not connected, as `connect` does, one at a
-  time and each once, until one answers.
+  time and each once, until one answers or a client sends `connect` or `pair`.
 - **D1.11** When the daemon shuts down, it must stop every `virtual_oss` it
   started, and must exit only once each of them has exited.
 
