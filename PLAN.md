@@ -152,7 +152,7 @@ Every frontend sits on this, so the backend finishes before any GUI starts.
 - [x] Wire `common/store.c` into the daemon, so A4 metadata reaches clients
 - [ ] `set_trusted` command, with `trusted` kept in `devices.json`; false for an HID device is refused (E1.4)
 - [ ] `pair` stores an audio or HID device as trusted (A6.8)
-- [ ] D1.10 calls only trusted audio devices
+- [ ] D1.10 calls only trusted audio devices, with a missing `trusted` counting as true (A4.5)
 - [ ] `set_alias` command, with the `alias_too_long` refusal bounded by A2.3
 - [ ] The `stale_link_key` code
 - [x] `remove` command

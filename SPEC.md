@@ -114,6 +114,8 @@ Ours alone. Directory mode `0700`, file mode `0600`, owner root.
   or HID device (A6.8); add a hosts alias only when the address has no hosts
   record; then reload `hcsecd` (A8.1) or signal `bthidd` (A8.6) for each file
   that changed. The `hcsecd.conf` default entry (A1.2.1) is not a device.
+- **A4.5** An entry with no `trusted` field must count as `trusted` true for an
+  audio or HID device, and false for any other device.
 
 ## A5. `/var/run/bluetoothmgr.sock`
 
