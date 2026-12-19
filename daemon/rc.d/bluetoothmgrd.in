@@ -1,7 +1,7 @@
 #!/bin/sh
 #
 # PROVIDE: bluetoothmgrd
-# REQUIRE: DAEMON hcsecd
+# REQUIRE: DAEMON hcsecd sdpd
 # KEYWORD: nojail shutdown suspend resume
 #
 # bluetoothmgrd_enable="YES"
@@ -34,6 +34,17 @@ extra_commands="reload suspend resume"
 # rc.suspend and rc.resume call these, so the daemon is gone across S3.
 suspend_cmd="${name}_suspend"
 resume_cmd="${name}_resume"
+
+start_precmd="${name}_prestart"
+
+# Starts both when they are not running, enabled in rc.conf or not.
+# The daemon starts even when one of them fails, and force_depend warns.
+bluetoothmgrd_prestart()
+{
+	force_depend hcsecd
+	force_depend sdpd
+	return 0
+}
 
 bluetoothmgrd_suspend()
 {

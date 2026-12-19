@@ -250,6 +250,19 @@ test_scalars(void)
 	rejects("{\"id\":3,\"cmd\":\"set_discoverable\",\"on\":1}",
 	    "bad_json", "on must be a boolean, not 1");
 
+	/* B4.10 */
+	ok(parse("{\"id\":3,\"cmd\":\"remove\",\"force\":true}",
+	    &cmd, code, sizeof(code)) == 0 && cmd.has_force && cmd.force == 1,
+	    "force true parses");
+	ok(parse("{\"id\":3,\"cmd\":\"remove\",\"force\":false}",
+	    &cmd, code, sizeof(code)) == 0 && cmd.has_force && cmd.force == 0,
+	    "force false parses");
+	ok(parse("{\"id\":3,\"cmd\":\"remove\"}",
+	    &cmd, code, sizeof(code)) == 0 && !cmd.has_force,
+	    "a request without force has none");
+	rejects("{\"id\":3,\"cmd\":\"remove\",\"force\":1}",
+	    "bad_json", "force must be a boolean, not 1");
+
 	/*
 	 * The range check lives in the handler, not here, because the limit is
 	 * about Write_Scan_Enable rather than about the wire format. Parsing a
@@ -437,6 +450,8 @@ round_trip(const struct proto_cmd *sent, const char *what)
 	    got.timeout == sent->timeout &&
 	    got.has_on == sent->has_on &&
 	    got.on == sent->on &&
+	    got.has_force == sent->has_force &&
+	    got.force == sent->force &&
 	    got.has_pin == sent->has_pin &&
 	    got.has_device_name == sent->has_device_name &&
 	    got.has_action == sent->has_action &&
@@ -500,6 +515,15 @@ test_encode(void)
 	cmd.has_address = 1;
 	(void)bt_aton("aa:bb:cc:11:22:02", &cmd.address);
 	round_trip(&cmd, "connect with an address");
+
+	memset(&cmd, 0, sizeof(cmd));
+	cmd.id = 6;
+	(void)strlcpy(cmd.name, "remove", sizeof(cmd.name));
+	cmd.has_address = 1;
+	(void)bt_aton("aa:bb:cc:11:22:02", &cmd.address);
+	cmd.has_force = 1;
+	cmd.force = 1;
+	round_trip(&cmd, "remove with force");
 
 	memset(&cmd, 0, sizeof(cmd));
 	cmd.id = 5;
@@ -1058,9 +1082,10 @@ test_scan_failed(void)
 static void
 test_audio_events(void)
 {
-	bdaddr_t	 address;
-	char		*added_line;
-	char		*removed_line;
+	struct proto_msg	 msg;
+	bdaddr_t		 address;
+	char			*added_line;
+	char			*removed_line;
 
 	printf("\nD1.7 audio_added and audio_removed\n");
 
@@ -1079,6 +1104,24 @@ test_audio_events(void)
 		eq(removed_line, "{\"event\":\"audio_removed\",\"address\":\"00:11:22:33:44:55\","
 		    "\"device\":\"/dev/dsp_Speaker\"}\n", "with address and device");
 	free(removed_line);
+
+	ok(decode_owned(proto_audio_event("audio_added", &address, "/dev/dsp_Speaker"), &msg) == 0,
+	    "the daemon's audio_added decodes");
+	ok(msg.has_audio, "it carries the audio fields");
+	ok(bdaddr_same(&msg.audio.address, &address), "with the address");
+	eq(msg.audio.device, "/dev/dsp_Speaker", "and the device");
+
+	ok(decode_owned(proto_audio_event("audio_removed", &address, "/dev/dsp_Speaker"), &msg) == 0,
+	    "the daemon's audio_removed decodes");
+	ok(msg.has_audio, "it carries the audio fields too");
+	ok(bdaddr_same(&msg.audio.address, &address), "with the address too");
+	eq(msg.audio.device, "/dev/dsp_Speaker", "and the device too");
+
+	rejects_msg("{\"event\":\"audio_added\",\"address\":\"00:11:22:33:44:55\"}", "audio_added without device");
+	rejects_msg("{\"event\":\"audio_added\",\"address\":\"00:11:22:33:44:55\",\"device\":\"\"}",
+	    "audio_added with an empty device");
+	rejects_msg("{\"event\":\"audio_added\",\"address\":\"nope\",\"device\":\"/dev/dsp_Speaker\"}",
+	    "audio_added with a bad address");
 }
 
 int

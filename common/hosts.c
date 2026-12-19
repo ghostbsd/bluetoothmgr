@@ -417,31 +417,38 @@ hosts_set(struct hosts_db *db, const uint8_t *address, const char *alias,
 enum hosts_result
 hosts_remove(struct hosts_db *db, const uint8_t *address, int force)
 {
-	struct line	*l;
-	size_t		 i;
+	struct line	*record;
+	struct line	*line_above;
+	size_t		 line_index;
+	int		 kept_count = 0;
+	int		 removed_count = 0;
 
-	l = find_address(db, address);
-	if (l == NULL)
-		return (HOSTS_UNCHANGED);
-	if (!l->managed && !force)
-		return (HOSTS_KEPT);
-
-	l->deleted = 1;
-	db->dirty = 1;
-
-	/* Take our marker with it, so the file does not collect orphans. */
-	for (i = 1; i < db->n; i++) {
-		if (&db->lines[i] != l)
+	/* A hand-edited file can hold an address twice, so every record is looked at. */
+	for (line_index = 0; line_index < db->n; line_index++) {
+		record = &db->lines[line_index];
+		if (!record->is_record || record->deleted || memcmp(record->address, address, 6) != 0)
 			continue;
-		if (db->lines[i - 1].is_record || db->lines[i - 1].deleted ||
-		    db->lines[i - 1].raw == NULL)
-			break;
-		if (is_marker(db->lines[i - 1].raw))
-			db->lines[i - 1].deleted = 1;
-		break;
+		if (!record->managed && !force) {
+			kept_count++;
+			continue;
+		}
+		record->deleted = 1;
+		removed_count++;
+
+		/* Take our marker with it, so the file does not collect orphans. */
+		if (line_index == 0)
+			continue;
+		line_above = &db->lines[line_index - 1];
+		if (!line_above->is_record && !line_above->deleted && line_above->raw != NULL &&
+		    is_marker(line_above->raw))
+			line_above->deleted = 1;
 	}
 
-	return (HOSTS_CHANGED);
+	if (removed_count > 0) {
+		db->dirty = 1;
+		return (HOSTS_CHANGED);
+	}
+	return (kept_count > 0 ? HOSTS_KEPT : HOSTS_UNCHANGED);
 }
 
 char *

@@ -40,6 +40,7 @@
 #include "audio.h"
 #include "listen.h"
 #include "proto.h"
+#include "sdprecord.h"
 #include "session.h"
 #include "state.h"
 #include "storefile.h"
@@ -98,9 +99,14 @@
 
 /* A device that is out of range answers with a page timeout, about 5 s. */
 #define	NAME_TIMEOUT_SEC	15
+#define	NAME_TRIES_MAX		3	/* B7.3 */
 
 /* The inquiry a pair runs for a device no scan has seen. It stops when the device answers. */
 #define	PAIR_INQUIRY_SEC	10
+
+/* D1.11: how long a virtual_oss gets to exit at shutdown, and how often it is looked at. */
+#define	AUDIO_EXIT_WAIT_MS	5000
+#define	AUDIO_EXIT_POLL_MS	100
 
 /* kqueue returns the pointer we registered, so an address names a source. */
 static int	tag_listen_sock;	/* the IPC listening socket */
@@ -114,7 +120,8 @@ struct seen_device {
 	uint8_t		address[BTMGR_ADDRESS_LEN];
 	uint8_t		device_class[NG_HCI_CLASS_SIZE];
 	char		name[BTMGR_NAME_SIZE];	/* empty until B7.3 resolves it */
-	int		name_asked;
+	int		name_tries;	/* name requests sent so far */
+	int		found_in_scan;	/* the scan_number that found it last, 0 for none */
 	uint8_t		page_scan_rep_mode;
 	uint8_t		page_scan_mode;
 	uint16_t	clock_offset;
@@ -158,6 +165,7 @@ struct daemon {
 	struct state	 last;		/* last snapshot sent to clients */
 	struct adapter_cache adapter_cache;
 	struct store	*store;		/* A4, NULL until loaded */
+	void		*sdp_session;	/* holds the Audio Source record (D3.1) */
 	int		 have_last;
 	int		 dirty;
 	struct btmgr_paths paths;	/* where the config files are */
@@ -173,6 +181,7 @@ struct daemon {
 	struct client	*scan_client;
 	int		 scan_id;
 	int		 scan_duration;
+	int		 scan_number;		/* counts the scans, so B7.3 knows which one found a device */
 	time_t		 scan_status_until;	/* 0 when nothing is waiting */
 	int		 scan_stopping;
 	pid_t		 power_pid;		/* 0 when none is running */
@@ -185,8 +194,12 @@ struct daemon {
 	struct seen_device seen[SEEN_MAX];
 	int		 seen_count;
 	int		 seen_next;
+	int		 call_count;		/* D1.10 */
+	int		 call_next;
+	time_t		 call_until;		/* 0 when no call is out */
 	time_t		 naming_until;		/* 0 when no name request is out */
 	uint8_t		 naming_address[BTMGR_ADDRESS_LEN];
+	uint8_t		 call_queue[BTMGR_MAX_DEVICES][BTMGR_ADDRESS_LEN];
 	int		 devd;
 	struct audio_table	audio;
 	volatile int	 quit;
@@ -266,6 +279,9 @@ static void	sync_audio(struct daemon *d);
 static void	start_audio(struct daemon *d, const bdaddr_t *address, const char *alias);
 static void	finish_audio(struct daemon *d, pid_t pid, int status);
 static void	stop_all_audio(struct daemon *d);
+static void	queue_audio_calls(struct daemon *d);
+static void	call_next_audio(struct daemon *d);
+static int	call_is_out(const struct daemon *d, const bdaddr_t *address);
 
 static void
 usage(void)
@@ -454,6 +470,9 @@ tick(struct daemon *d, time_t now)
 	if (d->power_pid != 0 && now >= d->power_until)
 		expire_power_change(d);
 
+	if (d->call_until != 0 && now >= d->call_until)
+		call_next_audio(d);
+
 	/* C3.3: no retry; the cache keeps what did arrive. */
 	if (d->details_pending != 0 && now >= d->details_until) {
 		syslog(LOG_INFO, "adapter details incomplete");
@@ -510,6 +529,10 @@ next_deadline(const struct daemon *d)
 		earliest = candidate;
 
 	candidate = d->naming_until;
+	if (candidate != 0 && (earliest == 0 || candidate < earliest))
+		earliest = candidate;
+
+	candidate = d->call_until;
 	if (candidate != 0 && (earliest == 0 || candidate < earliest))
 		earliest = candidate;
 
@@ -889,6 +912,13 @@ on_completion(const struct listen_report *r, void *arg)
 		}
 	}
 
+	/* D1.10: the call that is out has ended. A page to the next device would starve the audio of one that answered. */
+	if (r->kind == LISTEN_CONNECTION_COMPLETE && call_is_out(d, &r->address)) {
+		if (r->status == 0)
+			d->call_next = d->call_count;
+		call_next_audio(d);
+	}
+
 	/*
 	 * Loop, because more than one request can be waiting on the same
 	 * device: two clients, or one client retrying. A single
@@ -1077,18 +1107,19 @@ do_remove(struct daemon *d, struct client *c, const struct proto_cmd *cmd)
 			return;
 		}
 	}
-	if (inflight_has(&d->pending, INFLIGHT_CONNECT, &cmd->address)) {
+	if (inflight_has(&d->pending, INFLIGHT_CONNECT, &cmd->address) || call_is_out(d, &cmd->address)) {
 		reply(d, c, proto_error(cmd->id, "busy",
 		    "the device is connecting; try again later"));
 		return;
 	}
 
 	switch (pairing_remove(&d->paths, &ops, (const uint8_t *)&cmd->address,
-	    &report)) {
+	    cmd->has_force && cmd->force, &report)) {
 	case PAIR_DONE:
 		load_store(d);
 		d->dirty = 1;
-		syslog(LOG_INFO, "device removed by uid %d", (int)c->uid);
+		syslog(LOG_INFO, "device removed by uid %d%s", (int)c->uid,
+		    cmd->has_force && cmd->force ? ", forced" : "");
 		reply(d, c, proto_ok(cmd->id));
 		return;
 	case PAIR_REFUSED:
@@ -1522,15 +1553,104 @@ finish_audio(struct daemon *d, pid_t pid, int status)
 	d->dirty = 1;
 }
 
-/* init reaps them once the daemon has exited. */
+/* D1.11: a virtual_oss that is still closing holds the device names the next daemon's one needs. */
 static void
 stop_all_audio(struct daemon *d)
 {
-	int	stream_index;
+	const struct timespec	 poll_pause = { 0, AUDIO_EXIT_POLL_MS * 1000000L };
+	struct audio_stream	*stream;
+	int			 stream_index, waited_ms;
 
 	for (stream_index = 0; stream_index < AUDIO_MAX; stream_index++) {
 		if (d->audio.streams[stream_index].used && d->audio.streams[stream_index].pid != 0)
 			audio_stop(&d->audio.streams[stream_index]);
+	}
+
+	for (stream_index = 0; stream_index < AUDIO_MAX; stream_index++) {
+		stream = &d->audio.streams[stream_index];
+		if (!stream->used || stream->pid == 0)
+			continue;
+
+		/* waitpid gives 0 while the child still runs. */
+		for (waited_ms = 0; waitpid(stream->pid, NULL, WNOHANG) == 0; waited_ms += AUDIO_EXIT_POLL_MS) {
+			if (waited_ms >= AUDIO_EXIT_WAIT_MS) {
+				syslog(LOG_WARNING, "virtual_oss for %s did not stop, killing it", stream->alias);
+				(void)kill(stream->pid, SIGKILL);
+				(void)waitpid(stream->pid, NULL, 0);
+				break;
+			}
+			(void)nanosleep(&poll_pause, NULL);
+		}
+	}
+}
+
+/* D1.10: the paired audio devices, to call one at a time. */
+static void
+queue_audio_calls(struct daemon *d)
+{
+	uint8_t	addresses[BTMGR_MAX_DEVICES][BTMGR_ADDRESS_LEN];
+	size_t	address_count, address_index;
+
+	d->call_count = 0;
+	d->call_next = 0;
+	d->call_until = 0;
+	if (d->store == NULL)
+		return;
+
+	/* The total, which can exceed what fits. */
+	address_count = store_addresses(d->store, addresses, BTMGR_MAX_DEVICES);
+	if (address_count > BTMGR_MAX_DEVICES)
+		address_count = BTMGR_MAX_DEVICES;
+
+	for (address_index = 0; address_index < address_count; address_index++) {
+		if (!audio_type(store_type(d->store, addresses[address_index])))
+			continue;
+		memcpy(d->call_queue[d->call_count], addresses[address_index], BTMGR_ADDRESS_LEN);
+		d->call_count++;
+	}
+}
+
+/* D1.10: the daemon's own call to this device is out. */
+static int
+call_is_out(const struct daemon *d, const bdaddr_t *address)
+{
+
+	return (d->call_until != 0 && bdaddr_same((const bdaddr_t *)d->call_queue[d->call_next - 1], address));
+}
+
+/* D1.10: a client's own call comes first. The call that is out ends by itself. */
+static void
+end_audio_calls(struct daemon *d)
+{
+
+	d->call_next = d->call_count;
+	d->call_until = 0;
+}
+
+/* D1.10: call the next device of the queue. One call at a time, as the controller pages one device at a time. */
+static void
+call_next_audio(struct daemon *d)
+{
+	const bdaddr_t	*address;
+
+	d->call_until = 0;
+	while (d->call_next < d->call_count) {
+		address = (const bdaddr_t *)d->call_queue[d->call_next];
+		d->call_next++;
+
+		/* Removed since the queue was made. */
+		if (d->store == NULL || !store_has(d->store, (const uint8_t *)address))
+			continue;
+		/* A client's connect to the same device is the same call. */
+		if (is_connected(d, address) || inflight_has(&d->pending, INFLIGHT_CONNECT, address))
+			continue;
+		if (btmgr_connect_start(d->last.adapter.node, address) < 0) {
+			syslog(LOG_ERR, "could not call an audio device: %m");
+			continue;
+		}
+		syslog(LOG_INFO, "calling an audio device, %d of %d", d->call_next, d->call_count);
+		d->call_until = now_mono() + INFLIGHT_TIMEOUT_SEC;
+		return;
 	}
 }
 
@@ -1703,10 +1823,13 @@ remember_seen(struct daemon *d, const struct listen_report *r)
 		memset(entry, 0, sizeof(*entry));
 		memcpy(entry->address, &r->address, BTMGR_ADDRESS_LEN);
 	} else if (entry->name[0] == '\0') {
-		/* Seen again with no name yet: worth another try. */
-		entry->name_asked = 0;
+		/* Seen again with no name yet: worth another round. */
+		entry->name_tries = 0;
 	}
 
+	/* The inquiry of a pair request is not a scan. */
+	if (d->scanning)
+		entry->found_in_scan = d->scan_number;
 	memcpy(entry->device_class, r->device_class, NG_HCI_CLASS_SIZE);
 	entry->page_scan_rep_mode = r->page_scan_rep_mode;
 	entry->page_scan_mode = r->page_scan_mode;
@@ -1748,8 +1871,8 @@ seen_name(const struct daemon *d, const uint8_t *address)
 static void
 ask_next_name(struct daemon *d)
 {
-	struct seen_device	*entry;
-	int			 i;
+	struct seen_device	*entry, *candidate;
+	int			 seen_index;
 
 	if (d->naming_until != 0 || d->pair_naming.inquiring)
 		return;
@@ -1776,20 +1899,29 @@ ask_next_name(struct daemon *d)
 	if (!d->last.powered || d->scanning || d->pairing.state.active)
 		return;
 
-	for (i = 0; i < d->seen_count; i++) {
-		entry = &d->seen[i];
-		if (entry->name_asked)
+	/* The nameless device asked the fewest times goes next. */
+	entry = NULL;
+	for (seen_index = 0; seen_index < d->seen_count; seen_index++) {
+		candidate = &d->seen[seen_index];
+		if (candidate->name[0] != '\0' || candidate->name_tries >= NAME_TRIES_MAX)
 			continue;
-		entry->name_asked = 1;
-		if (btmgr_remote_name_start(d->last.adapter.node,
-		    (const bdaddr_t *)entry->address, entry->page_scan_rep_mode,
-		    entry->page_scan_mode, entry->clock_offset) < 0) {
-			syslog(LOG_INFO, "remote name request: %m");
+		/* B7.3: only the devices the last scan found. */
+		if (candidate->found_in_scan == 0 || candidate->found_in_scan != d->scan_number)
 			continue;
-		}
-		memcpy(d->naming_address, entry->address, BTMGR_ADDRESS_LEN);
-		d->naming_until = now_mono() + NAME_TIMEOUT_SEC;
+		if (entry == NULL || candidate->name_tries < entry->name_tries)
+			entry = candidate;
+	}
+	if (entry == NULL)
 		return;
+
+	entry->name_tries++;
+	memcpy(d->naming_address, entry->address, BTMGR_ADDRESS_LEN);
+	d->naming_until = now_mono() + NAME_TIMEOUT_SEC;
+	if (btmgr_remote_name_start(d->last.adapter.node, (const bdaddr_t *)entry->address,
+	    entry->page_scan_rep_mode, entry->page_scan_mode, entry->clock_offset) < 0) {
+		/* Expired at once, so the tick moves on to the next device. */
+		syslog(LOG_INFO, "remote name request: %m");
+		d->naming_until = now_mono();
 	}
 }
 
@@ -1866,6 +1998,7 @@ finish_scan_start(struct daemon *d, int status)
 
 	if (status == 0) {
 		d->scanning = 1;
+		d->scan_number++;
 		d->scan_until = now_mono() + d->scan_duration + SCAN_MARGIN_SEC;
 		d->dirty = 1;
 	}
@@ -2010,6 +2143,7 @@ handle_line(struct daemon *d, struct client *c, const char *line, size_t len)
 	}
 
 	if (strcmp(cmd.name, "pair") == 0) {
+		end_audio_calls(d);
 		do_pair(d, c, &cmd);
 		return;
 	}
@@ -2025,6 +2159,7 @@ handle_line(struct daemon *d, struct client *c, const char *line, size_t len)
 			    "connect requires address"));
 			return;
 		}
+		end_audio_calls(d);
 
 		/*
 		 * Park the request BEFORE sending, so a completion that
@@ -2363,6 +2498,9 @@ refresh_hci(struct daemon *d)
 	d->scanning = 0;
 	d->scan_until = 0;
 	d->naming_until = 0;
+	d->call_count = 0;
+	d->call_next = 0;
+	d->call_until = 0;
 
 	/* A pair cannot finish without the adapter it started on. */
 	if (d->pair_naming.active)
@@ -2403,6 +2541,9 @@ refresh_hci(struct daemon *d)
 	}
 
 	syslog(LOG_INFO, "watching adapter %s", want);
+
+	queue_audio_calls(d);
+	call_next_audio(d);
 }
 
 /*
@@ -2576,6 +2717,8 @@ main(int argc, char *argv[])
 
 	syslog(LOG_INFO, "started, socket %s", SOCKET_PATH);
 
+	d.sdp_session = source_record_register();
+
 	/* Prime the state before the first client can ask for it. */
 	load_store(&d);
 	reconcile(&d);
@@ -2731,6 +2874,7 @@ main(int argc, char *argv[])
 	}
 
 	stop_all_audio(&d);
+	source_record_remove(d.sdp_session);
 
 	while (d.clients != NULL)
 		drop_client(&d, d.clients);

@@ -427,6 +427,21 @@ read_found_device(json_t *obj, struct proto_found_device *out)
 	return (0);
 }
 
+static int
+read_audio(json_t *obj, struct proto_audio *out)
+{
+	const char	*address;
+
+	address = string_without_nul(json_object_get(obj, "address"));
+	if (address == NULL || !bt_aton(address, &out->address))
+		return (-1);
+
+	if (read_text(obj, "device", out->device, sizeof(out->device)) != 0 || out->device[0] == '\0')
+		return (-1);
+
+	return (0);
+}
+
 int
 proto_parse_msg(const char *line, size_t len, struct proto_msg *out)
 {
@@ -568,6 +583,14 @@ proto_parse_msg(const char *line, size_t len, struct proto_msg *out)
 		out->has_found_device = 1;
 	}
 
+	if (strcmp(out->event_name, "audio_added") == 0 || strcmp(out->event_name, "audio_removed") == 0) {
+		if (read_audio(root, &out->audio) != 0) {
+			json_decref(root);
+			return (-1);
+		}
+		out->has_audio = 1;
+	}
+
 	/* B7.2. The detail shares the reply's field. */
 	if (strcmp(out->event_name, "scan_failed") == 0) {
 		value = json_object_get(root, "detail");
@@ -635,6 +658,9 @@ proto_encode_cmd(const struct proto_cmd *cmd)
 		goto fail;
 	if (cmd->has_on &&
 	    json_object_set_new(obj, "on", json_boolean(cmd->on)) != 0)
+		goto fail;
+	if (cmd->has_force &&
+	    json_object_set_new(obj, "force", json_boolean(cmd->force)) != 0)
 		goto fail;
 	if (cmd->has_pin && set_string(obj, "pin", cmd->pin) != 0)
 		goto fail;
@@ -895,6 +921,14 @@ proto_parse_cmd(const char *line, size_t length, struct proto_cmd *command,
 			goto bad;
 		command->on = json_is_true(value) ? 1 : 0;
 		command->has_on = 1;
+	}
+
+	value = json_object_get(root, "force");
+	if (value != NULL) {
+		if (!json_is_boolean(value))
+			goto bad;
+		command->force = json_is_true(value) ? 1 : 0;
+		command->has_force = 1;
 	}
 
 	value = json_object_get(root, "action");

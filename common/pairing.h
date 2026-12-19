@@ -136,10 +136,10 @@ int		 pairing_is_paired(const struct btmgr_paths *paths,
 /*
  * The remove request: our hosts alias, the store entry and the hcsecd.conf
  * block, then a reload. PAIR_REFUSED with nothing written when the block is
- * not ours (A0.4).
+ * not ours, unless force is set (B4.10).
  */
 enum pair_result pairing_remove(const struct btmgr_paths *paths,
-	    const struct pair_ops *ops, const uint8_t *address,
+	    const struct pair_ops *ops, const uint8_t *address, int force,
 	    struct pair_report *report);
 
 /* Release a state without touching any file, for a caller that is giving up. */

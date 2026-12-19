@@ -37,7 +37,7 @@ struct audio_stream *audio_free_entry(struct audio_table *table);
 struct audio_stream *audio_find(struct audio_table *table, const bdaddr_t *address);
 struct audio_stream *audio_find_pid(struct audio_table *table, pid_t pid);
 
-/* The stream whose device node is named device, such as dsp_JBL_Flip_4. */
+/* The stream whose device node is named device, such as dsp_speaker. */
 struct audio_stream *audio_find_device(struct audio_table *table, const char *device);
 
 /* Sends SIGTERM. The entry stays until the exit is reaped. */

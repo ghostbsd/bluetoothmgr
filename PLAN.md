@@ -154,6 +154,9 @@ Every frontend sits on this, so the backend finishes before any GUI starts.
 - [ ] `set_alias` command, with the `alias_too_long` refusal bounded by A2.3
 - [ ] The `stale_link_key` code
 - [x] `remove` command
+- [x] `remove` with `force` for a block BluetoothMgr did not write (B4.10)
+- [ ] `adopt` request (B4.11)
+- [ ] List devices that only have an `hcsecd.conf` block, with `managed` (B5.5, B5.6)
 - [ ] Call `hcsecd_dedupe()` when loading `hcsecd.conf` (A1.2.2)
 - [ ] Populate the `devices` array: `paired`, `type`, `class`, `connected`, `trusted` (B5.2, B5.3)
 - [ ] List every stored device, not only the first `BTMGR_MAX_DEVICES`, without a line past the B1.3 limit
@@ -161,7 +164,7 @@ Every frontend sits on this, so the backend finishes before any GUI starts.
 - [ ] `device_added` and `device_removed` events on store changes (B7)
 - [ ] `pairing_progress` events for the A6 stage transitions (B7)
 - [x] Decode `devices` in `proto_parse_msg()`, as `connections` and `adapter` already are
-- [ ] A per-uid client cap, since the A5.1 socket mode lets any local user fill the global one
+- [ ] A per-uid client cap, since the A5.1 socket mode lets any local user fill the global o
 - [ ] Manual test by maintainer
 
 ## M4: Audio integration
@@ -170,9 +173,14 @@ Every frontend sits on this, so the backend finishes before any GUI starts.
 - [x] Start a `virtual_oss` per audio device on `connect`, and stop it on disconnect (D1.3 to D1.5)
 - [x] `audio_unavailable` when `virtual_oss` cannot start (D1.6)
 - [x] `audio_added` and `audio_removed` events (D1.7)
-- [ ] Applet: on `audio_added`, load the device into PulseAudio, since PulseAudio does not detect CUSE devices (D2.1)
-- [ ] Applet: volume via null-sink plus loopback, and make it the default output (D2.1)
-- [ ] Applet: on `audio_removed`, unload the output (D2.2)
+- [x] `virtual_oss -T` creates `/dev/mixer_<alias>` for the speaker's volume (D1.4)
+- [x] Applet: no PulseAudio code, the sound server handles audio devices (D2.1)
+- [x] Register an Audio Source record with `sdpd` at start (D3.1, D3.2)
+- [ ] ghostbsd-src `virtual_oss`: `-y` takes negative values, so the user latency can go both ways
+- [ ] `set_latency` request, stored per device and shown in the state object (B4.12, B5.7)
+- [ ] Start `virtual_oss` with the device's `latency`, and change it live (D1.8, D1.9)
+- [ ] ghostbsd-ports `audio/pulseaudio`: load `/dev/dsp_<alias>` with its mixer, and switch to new devices
+- [ ] AVRCP absolute volume, so the desktop volume follows the speaker's buttons
 - [ ] Revisit the system `rc.d/virtual_oss` service once the desktop has its own sound library
 - [ ] Verified: the whole audio journey reproduced with no manual steps
 - [ ] Manual test by maintainer
@@ -207,8 +215,10 @@ Per `SPEC.md` C5. Behind a setting.
 
 - [ ] Pairing wizard driving the A6 sequence
 - [ ] Device list: rename, remove, trust
+- [ ] For an unmanaged device, offer "Manage with BluetoothMgr" (`adopt`) and "Remove" (`remove` with `force`)
 - [ ] Strip bidi overrides and C1 controls from device names before displaying them
 - [ ] Alias editing in the UI
+- [ ] Latency setting for an audio device (`set_latency`)
 - [ ] One-click stale key recovery, offering the M3c path
 - [ ] `.desktop` entry for the Administration menu
 - [ ] Manual test by maintainer

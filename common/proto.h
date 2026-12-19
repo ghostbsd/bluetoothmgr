@@ -66,6 +66,8 @@ struct proto_cmd {
 	enum proto_action action;
 	int		has_duration;
 	int		duration;
+	int		has_force;
+	int		force;
 
 	/* From the client's scan. Without it A2 aliases everything bt-xxxxxx. */
 	int		has_device_name;
@@ -145,6 +147,14 @@ struct proto_found_device {
 	char		name[BTMGR_NAME_SIZE];	/* empty until B7.3 resolves it */
 };
 
+#define	BTMGR_AUDIO_DEVICE_MAX	64
+
+/* D1.7: an audio_added or audio_removed event. */
+struct proto_audio {
+	bdaddr_t	address;
+	char		device[BTMGR_AUDIO_DEVICE_MAX];	/* such as /dev/dsp_X */
+};
+
 struct proto_msg {
 	enum proto_msg_kind	kind;
 
@@ -168,6 +178,10 @@ struct proto_msg {
 	/* Set for the device_found event only. */
 	int			has_found_device;
 	struct proto_found_device found_device;
+
+	/* Set for audio_added and audio_removed only. */
+	int			has_audio;
+	struct proto_audio	audio;
 };
 
 /*

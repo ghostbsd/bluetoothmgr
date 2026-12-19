@@ -57,12 +57,10 @@ btmgr_connect_start(const char *node, const bdaddr_t *address)
 	cp.pkt_type = htole16(BTMGR_PKT_TYPE_ALL);
 
 	/*
-	 * Page scan repetition mode R0 and the mandatory page scan mode are
-	 * the safe defaults when we have no inquiry result to draw them from.
-	 * A clock offset of zero means "unknown", which just costs the
-	 * controller a little extra time locating the device.
+	 * R2 is the mode for a device nothing is known about: the controller calls long enough to reach one that
+	 * listens only now and then, as an idle speaker does. R0 gives up too soon. A clock offset of 0 is "unknown".
 	 */
-	cp.page_scan_rep_mode = NG_HCI_SCAN_REP_MODE0;
+	cp.page_scan_rep_mode = NG_HCI_SCAN_REP_MODE2;
 	cp.page_scan_mode = NG_HCI_MANDATORY_PAGE_SCAN_MODE;
 	cp.clock_offset = 0;
 	cp.accept_role_switch = 1;
