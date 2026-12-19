@@ -150,8 +150,8 @@ Every frontend sits on this, so the backend finishes before any GUI starts.
 - [x] `scan` as an IPC command, asynchronous inquiry driven from the event loop, idempotent per B4.2, results as `device_found` events
 - [x] `set_power` command (A8.5)
 - [x] Wire `common/store.c` into the daemon, so A4 metadata reaches clients
-- [ ] `set_trusted` command, with `trusted` kept in `devices.json`
-- [ ] `pair` stores an audio device as trusted (A6.8)
+- [ ] `set_trusted` command, with `trusted` kept in `devices.json`; false for an HID device is refused (E1.4)
+- [ ] `pair` stores an audio or HID device as trusted (A6.8)
 - [ ] D1.10 calls only trusted audio devices
 - [ ] `set_alias` command, with the `alias_too_long` refusal bounded by A2.3
 - [ ] The `stale_link_key` code
@@ -243,7 +243,7 @@ Per `SPEC.md` C5. Behind a setting.
 - [ ] Adapter: name, address, on/off (`set_power`), "Make Discoverable" with the `discoverable_left` countdown
 - [ ] Scan: start a scan, list `device_found` results with name, type icon and signal (RSSI)
 - [ ] Pairing: PIN entry when asked (B4.4), each A6 step from `pairing_progress`, and `pin_required` or `not_in_pairing_mode` explained in words
-- [ ] Device list: Connect or Disconnect per B5.13, "Connecting" per B5.9, alias editing (`set_alias`), trust switch (`set_trusted`), remove
+- [ ] Device list: Connect or Disconnect per B5.13, "Connecting" per B5.9, alias editing (`set_alias`), trust switch (`set_trusted`), shown on and greyed out for HID, remove
 - [ ] For an unmanaged device (`hcsecd.conf` or `bthidd.conf`), offer "Manage with BluetoothMgr" (`adopt`) and "Remove" (`remove` with `force`)
 - [ ] Latency setting for an audio device (`set_latency`)
 - [ ] Stale key recovery in one click, once M3c has `stale_link_key`

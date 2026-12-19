@@ -158,8 +158,8 @@ The daemon must perform pairing in exactly this order:
   connection.
 - **A6.7** The daemon must refuse `pair` with `already_paired` for a device that
   already has a block in `hcsecd.conf`, before writing any file.
-- **A6.8** In step 7, the daemon must store an audio device with `trusted`
-  true.
+- **A6.8** In step 7, the daemon must store an audio device or an HID device
+  (E1.1) with `trusted` true.
 - **A6.9** Between steps 6 and 7, the daemon must run
   `bthidcontrol -a <address> query`. When it prints a block, the daemon must
   write it to `bthidd.conf` (A10) and make `bthidd` re-read it (A8.6).
@@ -445,7 +445,7 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 | `missing_cmd` | The request has no `cmd` |
 | `not_found` | Unknown request, or unknown address |
 | `bad_address` | `address` is not a valid address |
-| `not_permitted` | Peer failed the A5.3 check, or the `hcsecd.conf` block was not written by BluetoothMgr and `force` was not set (B4.10) |
+| `not_permitted` | Peer failed the A5.3 check, or the `hcsecd.conf` block was not written by BluetoothMgr and `force` was not set (B4.10), or `set_trusted` false for an HID device (E1.4) |
 | `no_adapter` | No adapter present |
 | `powered_off` | The adapter is present but powered off |
 | `busy` | Another operation in flight |
@@ -590,3 +590,5 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 - **E1.2** `disconnect` for an HID device must send the same HCI command as for
   any other device. It must not change `bthidd.conf` or restart `bthidd`.
 - **E1.3** The daemon must not send `Create_Connection` for an HID device.
+- **E1.4** `set_trusted` with `trusted` false for an HID device must be refused
+  with `not_permitted`.
