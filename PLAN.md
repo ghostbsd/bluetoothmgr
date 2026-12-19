@@ -150,22 +150,27 @@ Every frontend sits on this, so the backend finishes before any GUI starts.
 - [x] `scan` as an IPC command, asynchronous inquiry driven from the event loop, idempotent per B4.2, results as `device_found` events
 - [x] `set_power` command (A8.5)
 - [x] Wire `common/store.c` into the daemon, so A4 metadata reaches clients
-- [ ] `set_trusted` command
+- [ ] `set_trusted` command, with `trusted` kept in `devices.json`; false for an HID device is refused (E1.4)
+- [ ] `pair` stores an audio or HID device as trusted (A6.8)
+- [ ] D1.10 calls only trusted audio devices, with a missing `trusted` counting as true (A4.5)
 - [ ] `set_alias` command, with the `alias_too_long` refusal bounded by A2.3
 - [ ] The `stale_link_key` code
 - [x] `remove` command
 - [x] `remove` with `force` for a block BluetoothMgr did not write (B4.10)
-- [ ] `adopt` request (B4.11)
-- [ ] List devices that only have an `hcsecd.conf` block, with `managed` (B5.5, B5.6)
+- [ ] Import every device found in `hcsecd.conf` or `bthidd.conf` with no `devices.json` entry, as trusted (A4.4)
+- [ ] Drop `force` from `remove`: it works on every device, and its block in `bthidd.conf` goes too (A10.3)
 - [ ] Call `hcsecd_dedupe()` when loading `hcsecd.conf` (A1.2.2)
 - [ ] Populate the `devices` array: `paired`, `type`, `class`, `connected`, `trusted` (B5.2, B5.3)
+- [ ] Send `discoverable_left` in the state, from the discoverable timer; a drop alone is no change (B5.8, B7.1)
+- [ ] Send `connecting` for each device, from the in-flight table and the D1.10 call (B5.9)
+- [ ] Send `can_connect` and `can_disconnect` for each device, from `bthidd.conf` (B5.11, B5.12)
 - [ ] List every stored device, not only the first `BTMGR_MAX_DEVICES`, without a line past the B1.3 limit
 - [ ] `rssi`, null unless the device was seen in the current scan (B5.4)
 - [ ] `device_added` and `device_removed` events on store changes (B7)
-- [ ] `pairing_progress` events for the A6 stage transitions (B7)
+- [ ] `pairing_progress` events for each A6 step (B7)
+- [ ] Decode `pairing_progress` (`address`, `step`) in `proto_parse_msg()`, for M7 (B7)
 - [x] Decode `devices` in `proto_parse_msg()`, as `connections` and `adapter` already are
-- [ ] A per-uid client cap, since the A5.1 socket mode lets any local user fill the global o
-- [ ] Manual test by maintainer
+- [ ] A per-uid client cap, since the A5.1 socket mode lets any local user fill the global cap of 32 (`MAX_CLIENTS`) and lock out the applet
 
 ## M4: Audio integration
 
@@ -176,13 +181,28 @@ Every frontend sits on this, so the backend finishes before any GUI starts.
 - [x] `virtual_oss -T` creates `/dev/mixer_<alias>` for the speaker's volume (D1.4)
 - [x] Applet: no PulseAudio code, the sound server handles audio devices (D2.1)
 - [x] Register an Audio Source record with `sdpd` at start (D3.1, D3.2)
-- [ ] ghostbsd-src `virtual_oss`: `-y` takes negative values, so the user latency can go both ways
+- [ ] ghostbsd-src `virtual_oss`: `-y` takes negative values and changes while running (ghostbsd/issues#411)
+- [ ] ghostbsd-src kernel: page with R2 when the neighbor cache has no entry (ghostbsd/issues#412)
+- [ ] ghostbsd-src `virtual_oss`: accept an A2DP stream the speaker starts, then move the Audio Source record to A2DP 1.4 (ghostbsd/issues#413)
 - [ ] `set_latency` request, stored per device and shown in the state object (B4.12, B5.7)
 - [ ] Start `virtual_oss` with the device's `latency`, and change it live (D1.8, D1.9)
 - [ ] ghostbsd-ports `audio/pulseaudio`: load `/dev/dsp_<alias>` with its mixer, and switch to new devices
-- [ ] AVRCP absolute volume, so the desktop volume follows the speaker's buttons
+- [ ] AVRCP absolute volume, so the desktop volume follows the speaker's buttons (ghostbsd/issues#416)
 - [ ] Revisit the system `rc.d/virtual_oss` service once the desktop has its own sound library
 - [ ] Verified: the whole audio journey reproduced with no manual steps
+- [ ] Manual test by maintainer
+
+## M4b: Input devices
+
+- [ ] First, ghostbsd-src `bthidd`: SIGHUP re-reads `bthidd.conf` and keeps the sessions it has, and bthidd starts without the file (ghostbsd/issues#410, parts 1 and 2)
+- [ ] `bthidd.conf` read and written per A0, with `remove` dropping the device's block (A10)
+- [ ] The `# managed by bluetoothmgr` marker on `bthidd.conf` blocks (A10.4)
+- [ ] `pair` runs `bthidcontrol query`, and for an HID device writes the block and sends `bthidd` SIGHUP (A6.9, A8.6)
+- [ ] `disconnect` for HID with the plain HCI command, and no `Create_Connection` for HID (E1.2, E1.3)
+- [ ] Connect for HID through `bthidd`, once it can be asked to call a device (ghostbsd/issues#410)
+- [ ] No Disconnect for a device whose block has `reconnect_initiate` false, since `bthidd` calls it back
+- [ ] The rc script starts `bthidd` with `force_depend`, as for `hcsecd` and `sdpd`; `bthidd_evdev_support` is `AUTO` by default and needs nothing
+- [ ] Verified on hardware: pair a keyboard and a mouse, and a Disconnect stays down until the device calls again
 - [ ] Manual test by maintainer
 
 ## M5: SSP, experimental
@@ -196,7 +216,7 @@ Per `SPEC.md` C5. Behind a setting.
 - [ ] Verified: pair a device that has no PIN at all
 - [ ] Manual test by maintainer
 
-## M6: MATE panel applet
+## M6: Applet
 
 - [x] `common/ipc_client.c`, the client half of the protocol, with `common/linebuf.c` underneath it
 - [x] A5.3 and A9: refuse every command unless the peer is root or its process belongs to a GUI session, from `getsockopt(LOCAL_PEERCRED)` and `getutxent()`. Replaces the socket-group check M3a built
@@ -206,21 +226,34 @@ Per `SPEC.md` C5. Behind a setting.
 - [x] Icon states: absent, off, on, connected, driven by the `state` event
 - [x] Reconnect when the daemon restarts under it, with a tooltip saying why when it cannot
 - [x] Verified on hardware: the applet loads, A5.3 admits it, and the icon follows the adapter
-- [ ] Popup: the adapter, a discoverable toggle, and the device list
-- [ ] Show and hide driven by `adapter_present`
-- [ ] Verified: hotplug the dongle and watch the applet appear and disappear
+- [ ] Prerequisite: the M3c `devices` array
+- [ ] An applet in the notification area, like `mate-volume-control-status-icon`
+- [ ] An xdg autostart file, so it starts at login
+- [ ] Show the icon only while `adapter_present` is true
+- [ ] Icon states: off, on, connected, driven by the `state` event
+- [ ] Reconnect when the daemon restarts, with a tooltip saying why when it cannot
+- [ ] Menu: the adapter name with an on/off switch (`set_power`)
+- [ ] Menu: paired devices with name, type icon and state, and Connect or Disconnect only when `can_connect` or `can_disconnect` is true (B5.13); "Connecting" while the call is out, the error when it fails
+- [ ] Menu: "Make Discoverable" sends `set_discoverable` with a 60 s timeout, and counts down locally from `discoverable_left`
+- [ ] Menu: "Bluetooth Settings…" opens M7
+- [ ] Move the code in `applet/` into the new applet, and remove the panel applet module, its `.mate-panel-applet` file and the `libmatepanelapplet-4.0` dependency
+- [ ] SPEC: a part for the frontend, what each item sends and shows
+- [ ] Verified: hotplug the dongle and watch the icon appear and disappear
 - [ ] Manual test by maintainer
 
 ## M7: Settings window
 
-- [ ] Pairing wizard driving the A6 sequence
-- [ ] Device list: rename, remove, trust
-- [ ] For an unmanaged device, offer "Manage with BluetoothMgr" (`adopt`) and "Remove" (`remove` with `force`)
-- [ ] Strip bidi overrides and C1 controls from device names before displaying them
-- [ ] Alias editing in the UI
+- [ ] Prerequisite: the M3c items it uses (`set_trusted`, `set_alias`, the import of A4.4, `stale_link_key`, the `devices` array)
+- [ ] One window only: "Bluetooth Settings…" in the applet brings the open window to the front
+- [ ] Adapter: name, address, on/off (`set_power`), "Make Discoverable" with the `discoverable_left` countdown
+- [ ] Scan: start a scan, list `device_found` results with name, type icon and signal (RSSI)
+- [ ] Pairing: PIN entry when asked (B4.4), each A6 step from `pairing_progress`, and `pin_required` or `not_in_pairing_mode` explained in words
+- [ ] Device list: Connect or Disconnect per B5.13, "Connecting" per B5.9, alias editing (`set_alias`), trust switch (`set_trusted`), shown on and greyed out for HID, remove
 - [ ] Latency setting for an audio device (`set_latency`)
-- [ ] One-click stale key recovery, offering the M3c path
-- [ ] `.desktop` entry for the Administration menu
+- [ ] Stale key recovery in one click, once M3c has `stale_link_key`
+- [ ] Strip bidi overrides and C1 controls from device names before showing them
+- [ ] Every B6 error shown in the window, in words, not only logged
+- [ ] `.desktop` entry with `Categories=Settings;HardwareSettings;`
 - [ ] Manual test by maintainer
 
 ## M8: AppIndicator/SNI frontend

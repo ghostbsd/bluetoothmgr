@@ -37,12 +37,14 @@ resume_cmd="${name}_resume"
 
 start_precmd="${name}_prestart"
 
-# Starts both when they are not running, enabled in rc.conf or not.
+# Starts each one that is not running, enabled in rc.conf or not.
 # The daemon starts even when one of them fails, and force_depend warns.
+# bthidd fails until the first HID pairing creates bthidd.conf.
 bluetoothmgrd_prestart()
 {
 	force_depend hcsecd
 	force_depend sdpd
+	force_depend bthidd
 	return 0
 }
 
