@@ -20,8 +20,8 @@ netgraph ioctls, with the one trap in `SPEC.md` C4.
 
 ## Dependencies
 
-`libbluetooth` and netgraph from base, `jansson`, plus `gtk+-3.0` for the
-applet (M6) and the settings window (M7).
+`libbluetooth` and netgraph from base, `jansson`, plus `gtk+-3.0` and
+`libmatepanelapplet-4.0` for the applet (M6) and the settings window (M7).
 
 jansson rather than json-glib, because it is plain C: `common/` links into the
 GLib-free daemon and the GTK clients alike. The daemon has no GLib and no
@@ -157,8 +157,8 @@ Every frontend sits on this, so the backend finishes before any GUI starts.
 - [ ] The `stale_link_key` code
 - [x] `remove` command
 - [x] `remove` with `force` for a block BluetoothMgr did not write (B4.10)
-- [ ] `adopt` request (B4.11)
-- [ ] List devices that only have an `hcsecd.conf` block, with `managed` (B5.5, B5.6)
+- [ ] Import every device found in `hcsecd.conf` or `bthidd.conf` with no `devices.json` entry, as trusted (A4.4)
+- [ ] Drop `force` from `remove`: it works on every device, and its block in `bthidd.conf` goes too (A10.3)
 - [ ] Call `hcsecd_dedupe()` when loading `hcsecd.conf` (A1.2.2)
 - [ ] Populate the `devices` array: `paired`, `type`, `class`, `connected`, `trusted` (B5.2, B5.3)
 - [ ] Send `discoverable_left` in the state, from the discoverable timer; a drop alone is no change (B5.8, B7.1)
@@ -168,6 +168,7 @@ Every frontend sits on this, so the backend finishes before any GUI starts.
 - [ ] `rssi`, null unless the device was seen in the current scan (B5.4)
 - [ ] `device_added` and `device_removed` events on store changes (B7)
 - [ ] `pairing_progress` events for each A6 step (B7)
+- [ ] Decode `pairing_progress` (`address`, `step`) in `proto_parse_msg()`, for M7 (B7)
 - [x] Decode `devices` in `proto_parse_msg()`, as `connections` and `adapter` already are
 - [ ] A per-uid client cap, since the A5.1 socket mode lets any local user fill the global cap of 32 (`MAX_CLIENTS`) and lock out the applet
 
@@ -193,9 +194,9 @@ Every frontend sits on this, so the backend finishes before any GUI starts.
 
 ## M4b: Input devices
 
-- [ ] First, ghostbsd-src `bthidd`: SIGHUP re-reads `bthidd.conf` and keeps the sessions it has (ghostbsd/issues#410, part 2)
+- [ ] First, ghostbsd-src `bthidd`: SIGHUP re-reads `bthidd.conf` and keeps the sessions it has, and bthidd starts without the file (ghostbsd/issues#410, parts 1 and 2)
 - [ ] `bthidd.conf` read and written per A0, with `remove` dropping the device's block (A10)
-- [ ] Hand-written `bthidd.conf` blocks: the marker, `managed`, forced `remove` and `adopt`, as for `hcsecd.conf` (A10.4, A10.5, B5.6)
+- [ ] The `# managed by bluetoothmgr` marker on `bthidd.conf` blocks (A10.4)
 - [ ] `pair` runs `bthidcontrol query`, and for an HID device writes the block and sends `bthidd` SIGHUP (A6.9, A8.6)
 - [ ] `disconnect` for HID with the plain HCI command, and no `Create_Connection` for HID (E1.2, E1.3)
 - [ ] Connect for HID through `bthidd`, once it can be asked to call a device (ghostbsd/issues#410)
@@ -221,6 +222,10 @@ Per `SPEC.md` C5. Behind a setting.
 - [x] A5.3 and A9: refuse every command unless the peer is root or its process belongs to a GUI session, from `getsockopt(LOCAL_PEERCRED)` and `getutxent()`. Replaces the socket-group check M3a built
 - [x] Verified on hardware: a GUI terminal as an ordinary user is served, the same user over `ssh` and console login is refused with `not_permitted` and gets no `state` event, root is served from anywhere
 - [x] Decode `connections` and `adapter` in `proto_parse_msg()`, so a frontend can name the adapter and list its links (B5)
+- [x] Applet skeleton: an in-process module the panel loads, sized from the panel
+- [x] Icon states: absent, off, on, connected, driven by the `state` event
+- [x] Reconnect when the daemon restarts under it, with a tooltip saying why when it cannot
+- [x] Verified on hardware: the applet loads, A5.3 admits it, and the icon follows the adapter
 - [ ] Prerequisite: the M3c `devices` array
 - [ ] An applet in the notification area, like `mate-volume-control-status-icon`
 - [ ] An xdg autostart file, so it starts at login
@@ -231,20 +236,19 @@ Per `SPEC.md` C5. Behind a setting.
 - [ ] Menu: paired devices with name, type icon and state, and Connect or Disconnect only when `can_connect` or `can_disconnect` is true (B5.13); "Connecting" while the call is out, the error when it fails
 - [ ] Menu: "Make Discoverable" sends `set_discoverable` with a 60 s timeout, and counts down locally from `discoverable_left`
 - [ ] Menu: "Bluetooth Settings…" opens M7
-- [ ] Move the code in `applet/` into the new applet, and remove the panel applet module and its `.mate-panel-applet` file
+- [ ] Move the code in `applet/` into the new applet, and remove the panel applet module, its `.mate-panel-applet` file and the `libmatepanelapplet-4.0` dependency
 - [ ] SPEC: a part for the frontend, what each item sends and shows
 - [ ] Verified: hotplug the dongle and watch the icon appear and disappear
 - [ ] Manual test by maintainer
 
 ## M7: Settings window
 
-- [ ] Prerequisite: the M3c items it uses (`set_trusted`, `set_alias`, `adopt`, `stale_link_key`, the `devices` array)
+- [ ] Prerequisite: the M3c items it uses (`set_trusted`, `set_alias`, the import of A4.4, `stale_link_key`, the `devices` array)
 - [ ] One window only: "Bluetooth Settings…" in the applet brings the open window to the front
 - [ ] Adapter: name, address, on/off (`set_power`), "Make Discoverable" with the `discoverable_left` countdown
 - [ ] Scan: start a scan, list `device_found` results with name, type icon and signal (RSSI)
 - [ ] Pairing: PIN entry when asked (B4.4), each A6 step from `pairing_progress`, and `pin_required` or `not_in_pairing_mode` explained in words
 - [ ] Device list: Connect or Disconnect per B5.13, "Connecting" per B5.9, alias editing (`set_alias`), trust switch (`set_trusted`), shown on and greyed out for HID, remove
-- [ ] For an unmanaged device (`hcsecd.conf` or `bthidd.conf`), offer "Manage with BluetoothMgr" (`adopt`) and "Remove" (`remove` with `force`)
 - [ ] Latency setting for an audio device (`set_latency`)
 - [ ] Stale key recovery in one click, once M3c has `stale_link_key`
 - [ ] Strip bidi overrides and C1 controls from device names before showing them

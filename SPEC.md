@@ -28,9 +28,7 @@ the contract, and the platform constraints that contract rests on.
   regex editing. It must parse the file into a model, modify the model, and
   re-emit the file in full.
 - **A0.4** Content the daemon did not write must be preserved, including
-  comments, blank lines, ordering, and records for devices BluetoothMgr does not
-  manage. The only exceptions are `remove` with `force` (B4.10) and `adopt`
-  (B4.11).
+  comments, blank lines and ordering.
 - **A0.5** The daemon must not write a file if the re-emitted content is
   byte-identical to what is already on disk.
 - **A0.6** The daemon must not change the mode or ownership of an existing
@@ -109,6 +107,13 @@ Ours alone. Directory mode `0700`, file mode `0600`, owner root.
 - **A4.2** The top level must be an object with an integer `version` field.
 - **A4.3** The daemon only adds, updates and removes devices in
   `devices.json`.
+- **A4.4** When the daemon loads `hcsecd.conf` or `bthidd.conf` and finds a
+  device with no entry in `devices.json`, it must import it: mark each block
+  the device has as written by BluetoothMgr (A1.3.3, A10.4), keeping its `key`
+  and `pin`; add the device to `devices.json`, with `trusted` true for an audio
+  or HID device (A6.8); add a hosts alias only when the address has no hosts
+  record; then reload `hcsecd` (A8.1) or signal `bthidd` (A8.6) for each file
+  that changed. The `hcsecd.conf` default entry (A1.2.1) is not a device.
 
 ## A5. `/var/run/bluetoothmgr.sock`
 
@@ -157,7 +162,8 @@ The daemon must perform pairing in exactly this order:
 - **A6.6** The daemon must refuse `pair` for a device that already has a
   connection.
 - **A6.7** The daemon must refuse `pair` with `already_paired` for a device that
-  already has a block in `hcsecd.conf`, before writing any file.
+  already has a block in `hcsecd.conf` or `bthidd.conf`, before writing any
+  file.
 - **A6.8** In step 7, the daemon must store an audio device or an HID device
   (E1.1) with `trusted` true.
 - **A6.9** Between steps 6 and 7, the daemon must run
@@ -243,10 +249,6 @@ Read by `bthidd`. Mode `0644`.
 - **A10.3** `remove` must also drop the device's block from this file.
 - **A10.4** Blocks the daemon writes are preceded by
   `# managed by bluetoothmgr`. A missing or moved marker must be tolerated.
-- **A10.5** A block the daemon did not write follows the same rules as an
-  `hcsecd.conf` block it did not write: `managed` (B5.6), `remove` with `force`
-  (B4.10) and `adopt` (B4.11). `adopt` must mark the block as written by
-  BluetoothMgr (A10.4).
 
 ---
 
@@ -311,8 +313,7 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 | `connect` | `address` | |
 | `disconnect` | `address` | |
 | `pair` | `address`, `pin`, `name` | Executes A6 in full |
-| `remove` | `address`, `force` | Drops the `hcsecd.conf` block, the hosts alias and the store entry. Refused with `powered_off` while the adapter is powered off. A connected or connecting device is refused with `busy`. See B4.10 |
-| `adopt` | `address` | Takes over a device BluetoothMgr does not manage. See B4.11 |
+| `remove` | `address` | Drops the `hcsecd.conf` block, the `bthidd.conf` block (A10.3), the hosts alias and the store entry. Refused with `powered_off` while the adapter is powered off. A connected or connecting device is refused with `busy` |
 | `set_power` | `on` | See A8.5 |
 | `set_discoverable` | `timeout` or `on` | `timeout` 0 means off, and must be 0..3600. A request with neither field is `bad_json` |
 | `set_alias` | `address`, `alias` | Subject to A2.3 |
@@ -331,7 +332,7 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 - **B4.6** A `pin` containing `"`, `\`, a C0 control or DEL must be refused. The
   daemon must not log a PIN.
 - **B4.7** While a pairing is parked, between A6 step 5 and step 6, the daemon
-  must refuse `pair`, `remove`, `adopt`, `set_alias`, `set_trusted`,
+  must refuse `pair`, `remove`, `set_alias`, `set_trusted`,
   `set_latency` and `set_power` with `busy`. `get_state`, `scan`, `connect`,
   `disconnect`, `set_discoverable` and `confirm` must remain available.
 - **B4.8** The reply to a `scan` start must follow the controller's
@@ -345,17 +346,6 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
   Disallowed, `io_error` for any other status, and `timeout` if none arrives.
   `scanning` must become false on `ok`. A `scan` arriving while a stop awaits
   its status must be refused with `busy`.
-- **B4.10** `remove` for a device whose `hcsecd.conf` block BluetoothMgr did
-  not write must be refused with `not_permitted`, unless `force` is true. With
-  `force` true, the daemon must remove that block and the hosts record of that
-  address, then reload `hcsecd`. `force` is optional and must be a JSON
-  boolean.
-- **B4.11** `adopt` must mark the device's `hcsecd.conf` block as written by
-  BluetoothMgr (A1.3.3), keep its `key` and `pin`, add the device to
-  `devices.json`, then reload `hcsecd`. It must add a hosts alias only when the
-  address has no hosts record. A device with no block must be refused with
-  `not_found`. A device BluetoothMgr already manages must get `ok`, and no file
-  may be written.
 - **B4.12** `set_latency` must store `latency` for the device in
   `devices.json`. `latency` must be an integer from -2000 to 2000. A request
   without it, or with a value outside that range, is `bad_json`. A device that
@@ -397,7 +387,6 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
       "can_connect": true,
       "can_disconnect": true,
       "paired": true,
-      "managed": true,
       "trusted": true,
       "latency": 0,
       "rssi": null
@@ -413,10 +402,8 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
   `unknown`.
 - **B5.4** `rssi` is `null` unless the device was seen in the current scan.
 - **B5.5** `devices` must hold every device in `devices.json` and every device
-  with a block in `hcsecd.conf`, except the default entry (A1.2.1).
-- **B5.6** `managed` is false for a device whose `hcsecd.conf` or
-  `bthidd.conf` block BluetoothMgr did not write, and true for every other
-  device.
+  with a block in `hcsecd.conf` or `bthidd.conf`, except the `hcsecd.conf`
+  default entry (A1.2.1).
 - **B5.7** `latency` is the value last stored with `set_latency`, and 0 for a
   device that never had one.
 - **B5.8** `discoverable_left` is the number of seconds left, when the event or
@@ -445,11 +432,11 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 | `missing_cmd` | The request has no `cmd` |
 | `not_found` | Unknown request, or unknown address |
 | `bad_address` | `address` is not a valid address |
-| `not_permitted` | Peer failed the A5.3 check, or the `hcsecd.conf` block was not written by BluetoothMgr and `force` was not set (B4.10), or `set_trusted` false for an HID device (E1.4) |
+| `not_permitted` | Peer failed the A5.3 check, or `set_trusted` false for an HID device (E1.4) |
 | `no_adapter` | No adapter present |
 | `powered_off` | The adapter is present but powered off |
 | `busy` | Another operation in flight |
-| `already_paired` | The device already has a block in `hcsecd.conf` (A6.7) |
+| `already_paired` | The device already has a block in `hcsecd.conf` or `bthidd.conf` (A6.7) |
 | `pin_required` | Authentication failed with status 0x06, PIN or Key Missing |
 | `not_in_pairing_mode` | Authentication failed with status 0x18, Pairing Not Allowed, or an inquiry did not find the device |
 | `hcsecd_unavailable` | `hcsecd` is not running |
