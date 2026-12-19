@@ -6,9 +6,10 @@ the contract, and the platform constraints that contract rests on.
 | Part | Scope | Status |
 |---|---|---|
 | A | On-disk files and operation ordering | **Normative.** Verified against `../ghostbsd-src`. Stable. |
-| B | IPC protocol | **v0, provisional.** Freezes at M2 when `ipc.c` exists. |
+| B | IPC protocol | **Normative.** Fields may be added; existing fields keep their meaning. |
 | C | Platform constraints of the base Bluetooth stack | **Normative.** Verified against `../ghostbsd-src` and by measurement. |
 | D | Audio | **Draft.** Verified against `../ghostbsd-src`. |
+| E | Input devices | **Draft.** Verified against `../ghostbsd-src`. |
 
 ---
 
@@ -157,6 +158,11 @@ The daemon must perform pairing in exactly this order:
   connection.
 - **A6.7** The daemon must refuse `pair` with `already_paired` for a device that
   already has a block in `hcsecd.conf`, before writing any file.
+- **A6.8** In step 7, the daemon must store an audio device with `trusted`
+  true.
+- **A6.9** Between steps 6 and 7, the daemon must run
+  `bthidcontrol -a <address> query`. When it prints a block, the daemon must
+  write it to `bthidd.conf` (A10) and make `bthidd` re-read it (A8.6).
 
 ## A7. Sanitisation of device-supplied strings
 
@@ -205,6 +211,9 @@ The daemon must perform pairing in exactly this order:
 - **A8.5.7** A power change still running after 60 seconds must be killed
   together with its process group, and its request answered with `timeout`.
   It must count as running until its process has exited.
+- **A8.6** To make `bthidd` re-read `bthidd.conf`, the daemon must send it
+  `SIGHUP`, found as A8.1.1 to A8.1.3 find `hcsecd`. It must not restart
+  `bthidd`. It must do so only after a write that changed `bthidd.conf` (A0.5).
 
 ## A9. Permission: who may use BluetoothMgr
 
@@ -223,6 +232,21 @@ The daemon must perform pairing in exactly this order:
 - **A9.6** If `/var/run/utx.active` is absent, empty or unreadable, the daemon
   must refuse every request.
 - **A9.7** The check must run per request, not once on accept.
+
+## A10. `/etc/bluetooth/bthidd.conf`
+
+Read by `bthidd`. Mode `0644`.
+
+- **A10.1** The block for a device must be the output of
+  `bthidcontrol -a <address> query` for that device, unchanged.
+- **A10.2** The daemon must not write `/var/db/bthidd.hids`. `bthidd` owns it.
+- **A10.3** `remove` must also drop the device's block from this file.
+- **A10.4** Blocks the daemon writes are preceded by
+  `# managed by bluetoothmgr`. A missing or moved marker must be tolerated.
+- **A10.5** A block the daemon did not write follows the same rules as an
+  `hcsecd.conf` block it did not write: `managed` (B5.6), `remove` with `force`
+  (B4.10) and `adopt` (B4.11). `adopt` must mark the block as written by
+  BluetoothMgr (A10.4).
 
 ---
 
@@ -292,7 +316,7 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 | `set_power` | `on` | See A8.5 |
 | `set_discoverable` | `timeout` or `on` | `timeout` 0 means off, and must be 0..3600. A request with neither field is `bad_json` |
 | `set_alias` | `address`, `alias` | Subject to A2.3 |
-| `set_trusted` | `address`, `trusted` | Store only, no HCI effect |
+| `set_trusted` | `address`, `trusted` | Stores the flag. A trusted audio device is called at start (D1.10) |
 | `set_latency` | `address`, `latency` | The user's sound delay correction for an audio device, in milliseconds. See B4.12 |
 | `confirm` | `address`, `accept` | Answers a `pairing_confirm` event (C5.5) |
 
@@ -345,12 +369,22 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
   "adapter_present": true,
   "powered": true,
   "discoverable": false,
+  "discoverable_left": 0,
   "scanning": false,
   "adapter": {
     "address": "aa:bb:cc:11:22:03",
     "name": "example-pc",
     "node": "ubt0hci"
   },
+  "connections": [
+    {
+      "address": "0a:bb:cc:11:22:01",
+      "handle": 11,
+      "link": "acl",
+      "encrypted": true,
+      "role": "master"
+    }
+  ],
   "devices": [
     {
       "address": "0a:bb:cc:11:22:01",
@@ -358,7 +392,10 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
       "alias": "headphones",
       "type": "headset",
       "class": "28:04:3c",
-      "connected": false,
+      "connected": true,
+      "connecting": false,
+      "can_connect": true,
+      "can_disconnect": true,
       "paired": true,
       "managed": true,
       "trusted": true,
@@ -377,10 +414,27 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 - **B5.4** `rssi` is `null` unless the device was seen in the current scan.
 - **B5.5** `devices` must hold every device in `devices.json` and every device
   with a block in `hcsecd.conf`, except the default entry (A1.2.1).
-- **B5.6** `managed` is false for a device whose `hcsecd.conf` block
-  BluetoothMgr did not write, and true for every other device.
+- **B5.6** `managed` is false for a device whose `hcsecd.conf` or
+  `bthidd.conf` block BluetoothMgr did not write, and true for every other
+  device.
 - **B5.7** `latency` is the value last stored with `set_latency`, and 0 for a
   device that never had one.
+- **B5.8** `discoverable_left` is the number of seconds left, when the event or
+  reply was built, until the adapter stops being discoverable on its own. It is
+  0 when the adapter is not discoverable or has no timeout. The daemon must not
+  send a `state` event only because `discoverable_left` went down.
+- **B5.9** `connecting` is true while a `Create_Connection` to the device is
+  out, whether a client's `connect` or `pair` or a D1.10 call sent it, and false
+  otherwise.
+- **B5.10** `connections` must hold one entry per open baseband link: its
+  `address`, `handle`, `link` (`acl` or `sco`), `encrypted`, and `role`
+  (`master` or `slave`).
+- **B5.11** `can_connect` is false for an HID device (E1.3), and true for every
+  other device.
+- **B5.12** `can_disconnect` is false for an HID device whose `bthidd.conf`
+  block has `reconnect_initiate` false, and true for every other device.
+- **B5.13** A frontend must offer Connect only when `can_connect` is true, and
+  Disconnect only when `can_disconnect` is true.
 
 ## B6. Error codes
 
@@ -416,9 +470,9 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 | `state` | In answer to `get_state`, and whenever anything changes (A5.4) |
 | `device_found` | During a scan, per inquiry result, and again when its name is resolved (B7.3) |
 | `scan_failed` | A scan ended with a controller error (B7.2) |
-| `device_added` / `device_removed` | Store changes |
+| `device_added` / `device_removed` | A device enters or leaves the store, with `address` |
 | `audio_added` / `audio_removed` | An audio device's `virtual_oss` device appears or goes (D1.7), with `address` and `device` |
-| `pairing_progress` | Stage transitions during A6 |
+| `pairing_progress` | Each A6 step as it starts, with `address` and `step` (1 to 7) |
 | `pairing_confirm` | The address and six-digit number to confirm (C5.5) |
 
 - **B7.1** The daemon must not emit a `state` event when nothing changed.
@@ -506,7 +560,7 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
   `virtual_oss` is running, the daemon must apply the new value to it without
   stopping it.
 - **D1.10** When the daemon starts watching an adapter, it must call the
-  paired audio devices that are not connected, as `connect` does, one at a
+  paired audio devices that are trusted and not connected, as `connect` does, one at a
   time and each once, until one answers or a client sends `connect` or `pair`.
 - **D1.11** When the daemon shuts down, it must stop every `virtual_oss` it
   started, and must exit only once each of them has exited.
@@ -523,3 +577,16 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
   version 1.3.
 - **D3.2** If the record cannot be registered, the daemon must keep running
   without it.
+
+---
+
+# Part E — Input devices
+
+## E1. bthidd
+
+- **E1.1** An HID device is a device with a block in `bthidd.conf`. During
+  pairing, a device is an HID device when `bthidcontrol -a <address> query`
+  prints a block (A6.9).
+- **E1.2** `disconnect` for an HID device must send the same HCI command as for
+  any other device. It must not change `bthidd.conf` or restart `bthidd`.
+- **E1.3** The daemon must not send `Create_Connection` for an HID device.
