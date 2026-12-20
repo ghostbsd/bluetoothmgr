@@ -38,6 +38,10 @@ WarningsAsErrors: '*'
 # --fix formats its edits with our .clang-format rather than LLVM defaults.
 FormatStyle: file
 
+# GTK's own headers include back into gtk.h, and GTK allows no other include.
+CheckOptions:
+  misc-header-include-cycle.IgnoredFilesList: 'gtk-3\.0/gtk/'
+
 # The four checks not in the standard, and why:
 #
 # bugprone-casting-through-void

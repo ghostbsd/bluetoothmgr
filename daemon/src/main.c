@@ -942,8 +942,10 @@ on_completion(const struct listen_report *r, void *arg)
 			continue;
 
 		if (r->status != 0)
-			reply(d, f->client,
-			    proto_error(f->id, "io_error", detail));
+			reply(d, f->client, proto_error(f->id,
+			    r->kind == LISTEN_CONNECTION_COMPLETE &&
+			    r->status == HCI_STATUS_PAGE_TIMEOUT ? "no_answer" :
+			    "io_error", detail));
 		else if (r->kind == LISTEN_CONNECTION_COMPLETE && d->store != NULL &&
 		    audio_type(store_type(d->store, (const uint8_t *)&r->address)))
 			hold_for_audio(d, f->client, f->id, &r->address);

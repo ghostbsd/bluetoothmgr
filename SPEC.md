@@ -446,6 +446,7 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 | `stale_link_key` | The device rejected the stored key |
 | `alias_too_long` | The alias would exceed A2.3 |
 | `audio_unavailable` | `virtual_oss` could not start for the audio device (D1.6) |
+| `no_answer` | `connect` failed with status 0x04, Page Timeout |
 | `timeout` | The operation timed out |
 | `io_error` | Anything else |
 
