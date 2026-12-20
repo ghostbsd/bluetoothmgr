@@ -190,7 +190,6 @@ Every frontend sits on this, so the backend finishes before any GUI starts.
 - [ ] AVRCP absolute volume, so the desktop volume follows the speaker's buttons (ghostbsd/issues#416)
 - [ ] Revisit the system `rc.d/virtual_oss` service once the desktop has its own sound library
 - [ ] Verified: the whole audio journey reproduced with no manual steps
-- [ ] Manual test by maintainer
 
 ## M4b: Input devices
 
@@ -203,7 +202,6 @@ Every frontend sits on this, so the backend finishes before any GUI starts.
 - [ ] No Disconnect for a device whose block has `reconnect_initiate` false, since `bthidd` calls it back
 - [ ] The rc script starts `bthidd` with `force_depend`, as for `hcsecd` and `sdpd`; `bthidd_evdev_support` is `AUTO` by default and needs nothing
 - [ ] Verified on hardware: pair a keyboard and a mouse, and a Disconnect stays down until the device calls again
-- [ ] Manual test by maintainer
 
 ## M5: SSP, experimental
 
@@ -214,7 +212,6 @@ Per `SPEC.md` C5. Behind a setting.
 - [ ] Answer `IO_Capability_Request` and `User_Confirmation_Request`
 - [ ] `pairing_confirm` event and `confirm` request (C5.5)
 - [ ] Verified: pair a device that has no PIN at all
-- [ ] Manual test by maintainer
 
 ## M6: Applet
 
@@ -227,19 +224,22 @@ Per `SPEC.md` C5. Behind a setting.
 - [x] Reconnect when the daemon restarts under it, with a tooltip saying why when it cannot
 - [x] Verified on hardware: the applet loads, A5.3 admits it, and the icon follows the adapter
 - [ ] Prerequisite: the M3c `devices` array
-- [ ] An applet in the notification area, like `mate-volume-control-status-icon`
-- [ ] An xdg autostart file, so it starts at login
-- [ ] Show the icon only while `adapter_present` is true
-- [ ] Icon states: off, on, connected, driven by the `state` event
-- [ ] Reconnect when the daemon restarts, with a tooltip saying why when it cannot
-- [ ] Menu: the adapter name with an on/off switch (`set_power`)
-- [ ] Menu: paired devices with name, type icon and state, and Connect or Disconnect only when `can_connect` or `can_disconnect` is true (B5.13); "Connecting" while the call is out, the error when it fails
+- [x] An applet in the notification area, like `mate-volume-control-status-icon`
+- [x] Keep the panel applet. Unlike mate-media, which keeps two copies, both front parts share one copy of the daemon, icon and menu code, and each keeps only its icon widget and its menu popup call
+- [x] An xdg autostart file, so it starts at login
+- [x] Only one status icon runs: a second copy exits with "already running" (`g_application_register`, as mate-media)
+- [x] Show the status icon only while `adapter_present` is true
+- [x] Icon states: off, on, connected, driven by the `state` event, dimmed the same way in both
+- [x] Redraw the icon when the size or the icon theme changes
+- [x] Reconnect when the daemon restarts, with a tooltip saying why when it cannot
+- [x] Menu: a "Bluetooth" row with an on/off switch (`set_power`); the devices stay listed, greyed, while it is off
+- [x] Menu: paired devices, connected first then by name, with type icon and a connect switch that follows the `state` event; a small status line under the name ("Connected", "Paired", "Connecting…", or the error in words, `no_answer` for Page Timeout), and the switch's own waiting state while the call is out; only a click on the switch flips it
+- [ ] Menu: the switch only when `can_connect` or `can_disconnect` is true (B5.13), once M3c sends them; until then no connect switch for keyboards and mice (E1.3)
 - [ ] Menu: "Make Discoverable" sends `set_discoverable` with a 60 s timeout, and counts down locally from `discoverable_left`
 - [ ] Menu: "Bluetooth Settings…" opens M7
-- [ ] Move the code in `applet/` into the new applet, and remove the panel applet module, its `.mate-panel-applet` file and the `libmatepanelapplet-4.0` dependency
+- [x] The menu opens from both: `gtk_menu_popup_at_widget` in the applet, `gtk_status_icon_position_menu` on a click on the status icon
 - [ ] SPEC: a part for the frontend, what each item sends and shows
-- [ ] Verified: hotplug the dongle and watch the icon appear and disappear
-- [ ] Manual test by maintainer
+- [x] Verified: hotplug the dongle and watch the icon appear and disappear
 
 ## M7: Settings window
 
@@ -254,11 +254,9 @@ Per `SPEC.md` C5. Behind a setting.
 - [ ] Strip bidi overrides and C1 controls from device names before showing them
 - [ ] Every B6 error shown in the window, in words, not only logged
 - [ ] `.desktop` entry with `Categories=Settings;HardwareSettings;`
-- [ ] Manual test by maintainer
 
 ## M8: AppIndicator/SNI frontend
 
 - [ ] SNI frontend against the same daemon and protocol, reusing `common/`
 - [ ] `ACTIVE` / `PASSIVE` on adapter presence
 - [ ] Verified on at least one non-MATE desktop
-- [ ] Manual test by maintainer

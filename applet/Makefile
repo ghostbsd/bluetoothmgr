@@ -12,6 +12,9 @@ MAN=
 .PATH:		${.CURDIR}/src ${.CURDIR}/../common
 
 SRCS=		main.c \
+		applet_icon.c \
+		applet_menu.c \
+		daemon_link.c \
 		ipc_client.c \
 		linebuf.c \
 		proto.c \

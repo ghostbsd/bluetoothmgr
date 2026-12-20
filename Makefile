@@ -10,13 +10,14 @@
 SUBDIR=		lib \
 		daemon \
 		applet \
+		statusicon \
 		tools
 
 SUBDIR_PARALLEL=
 
 APPLET_INCS!=	pkg-config --cflags libmatepanelapplet-4.0
-ANALYZE_INCS=	-Ilib/libbtmgr -Icommon -Idaemon/src -I/usr/local/include \
-		${APPLET_INCS}
+ANALYZE_INCS=	-Ilib/libbtmgr -Icommon -Idaemon/src -Iapplet/src \
+		-I/usr/local/include ${APPLET_INCS}
 ANALYZE_SRCS!=	echo lib/libbtmgr/*.c common/*.c daemon/src/*.c \
 		tools/btmgr-probe/*.c tools/btmgr-filetest/*.c \
 		tools/btmgr-strtest/*.c tools/btmgr-hoststest/*.c \
@@ -25,7 +26,8 @@ ANALYZE_SRCS!=	echo lib/libbtmgr/*.c common/*.c daemon/src/*.c \
 		tools/btmgr-pairtest/*.c tools/btmgr-ctltest/*.c \
 		tools/btmgr-prototest/*.c tools/btmgr-linetest/*.c \
 		tools/btmgr-clienttest/*.c tools/btmgr-sesstest/*.c \
-		tools/btmgr-inflighttest/*.c applet/src/*.c
+		tools/btmgr-inflighttest/*.c applet/src/*.c \
+		statusicon/src/*.c
 
 TIDY?=		clang-tidy19
 

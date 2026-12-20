@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Bluetooth
+Comment=Show Bluetooth in the notification area
+Icon=bluetooth
+Exec=bluetoothmgr-status-icon
+Terminal=false
+Type=Application
+NoDisplay=true
