@@ -59,15 +59,34 @@ show_state(struct status_ui *ui)
 	g_object_unref(pixbuf);
 }
 
+/*
+ * At the icon's rectangle, as the applet does at its widget: unlike
+ * gtk_menu_popup(), an open menu then keeps its width when a row changes.
+ */
 static void
 open_menu(struct status_ui *ui, guint button, guint32 time)
 {
+	GdkScreen	*screen;
+	GdkRectangle	 area;
+	GdkEvent	*event;
 
 	if (ui->popup != NULL)
 		gtk_widget_destroy(ui->popup);
 	ui->popup = applet_menu_build(ui->menu);
-	gtk_menu_popup(GTK_MENU(ui->popup), NULL, NULL,
-	    gtk_status_icon_position_menu, ui->icon, button, time);
+
+	if (!gtk_status_icon_get_geometry(ui->icon, &screen, &area, NULL)) {
+		gtk_menu_popup(GTK_MENU(ui->popup), NULL, NULL,
+		    gtk_status_icon_position_menu, ui->icon, button, time);
+		return;
+	}
+
+	/* Below the icon; GTK flips it above when the panel is at the bottom. */
+	event = gtk_get_current_event();
+	gtk_menu_popup_at_rect(GTK_MENU(ui->popup),
+	    gdk_screen_get_root_window(screen), &area, GDK_GRAVITY_SOUTH_WEST,
+	    GDK_GRAVITY_NORTH_WEST, event);
+	if (event != NULL)
+		gdk_event_free(event);
 }
 
 static void

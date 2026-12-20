@@ -114,6 +114,7 @@ static int	tag_hci;		/* the passive HCI event socket */
 static int	tag_power;		/* the service bluetooth child */
 static int	tag_devd;		/* devd's event socket */
 static int	tag_audio;		/* a virtual_oss child */
+static int	tag_audio_log;		/* the output pipe of a virtual_oss */
 
 /* A device from one of our scans, so pairing it can record its type. */
 struct seen_device {
@@ -1493,6 +1494,7 @@ start_audio(struct daemon *d, const bdaddr_t *address, const char *alias)
 	struct audio_stream	*stream;
 	struct kevent		 change;
 	pid_t			 pid;
+	int			 log_fd;
 
 	stream = audio_free_entry(&d->audio);
 	if (stream == NULL) {
@@ -1501,7 +1503,7 @@ start_audio(struct daemon *d, const bdaddr_t *address, const char *alias)
 		return;
 	}
 
-	pid = audio_spawn(alias);
+	pid = audio_spawn(alias, &log_fd);
 	if (pid < 0) {
 		syslog(LOG_ERR, "could not start virtual_oss for %s: %m", alias);
 		answer_audio(d, address, "could not start virtual_oss");
@@ -1512,10 +1514,18 @@ start_audio(struct daemon *d, const bdaddr_t *address, const char *alias)
 	EV_SET(&change, (uintptr_t)pid, EVFILT_PROC, EV_ADD, NOTE_EXIT, 0, &tag_audio);
 	if (kevent(d->kq, &change, 1, NULL, 0, NULL) < 0) {
 		syslog(LOG_ERR, "kevent add virtual_oss: %m");
+		(void)close(log_fd);
 		(void)kill(pid, SIGKILL);
 		(void)waitpid(pid, NULL, 0);
 		answer_audio(d, address, "could not start virtual_oss");
 		return;
+	}
+
+	/* Its output is only for the log, so virtual_oss runs without it. */
+	if (kq_add(d->kq, (uintptr_t)log_fd, EVFILT_READ, &tag_audio_log) < 0) {
+		syslog(LOG_WARNING, "kevent add virtual_oss output: %m");
+		(void)close(log_fd);
+		log_fd = -1;
 	}
 
 	stream->used = 1;
@@ -1523,6 +1533,8 @@ start_audio(struct daemon *d, const bdaddr_t *address, const char *alias)
 	strlcpy(stream->alias, alias, sizeof(stream->alias));
 	stream->pid = pid;
 	stream->stopping = 0;
+	stream->log_fd = log_fd;
+	stream->log_length = 0;
 	syslog(LOG_INFO, "started virtual_oss for %s, pid %d", alias, (int)pid);
 }
 
@@ -1545,8 +1557,12 @@ finish_audio(struct daemon *d, pid_t pid, int status)
 		audio_forget(stream);
 	} else {
 		/* Kept until the link goes, so it is not restarted on every pass. */
-		syslog(LOG_ERR, "virtual_oss for %s exited, status %d", stream->alias,
-		    WIFEXITED(status) ? WEXITSTATUS(status) : -1);
+		if (WIFSIGNALED(status))
+			syslog(LOG_ERR, "virtual_oss for %s killed by signal %d (%s)",
+			    stream->alias, WTERMSIG(status), strsignal(WTERMSIG(status)));
+		else
+			syslog(LOG_ERR, "virtual_oss for %s exited, status %d", stream->alias,
+			    WIFEXITED(status) ? WEXITSTATUS(status) : -1);
 		answer_audio(d, &stream->address, "virtual_oss exited");
 		stream->pid = 0;
 	}
@@ -2824,6 +2840,22 @@ main(int argc, char *argv[])
 
 				if (waitpid(child, &status, WNOHANG) == child)
 					finish_audio(&d, child, status);
+				continue;
+			}
+
+			if (ev->udata == &tag_audio_log) {
+				struct audio_stream	*stream;
+
+				stream = audio_find_log(&d.audio, (int)ev->ident);
+				if (stream == NULL) {
+					(void)close((int)ev->ident);
+					continue;
+				}
+				/* Closing the pipe also drops its event. */
+				if (audio_log_read(stream) < 0) {
+					(void)close(stream->log_fd);
+					stream->log_fd = -1;
+				}
 				continue;
 			}
 

@@ -233,7 +233,7 @@ Per `SPEC.md` C5. Behind a setting.
 - [x] Redraw the icon when the size or the icon theme changes
 - [x] Reconnect when the daemon restarts, with a tooltip saying why when it cannot
 - [x] Menu: a "Bluetooth" row with an on/off switch (`set_power`); the devices stay listed, greyed, while it is off
-- [x] Menu: paired devices, connected first then by name, with type icon and a connect switch that follows the `state` event; a spinner and "Connecting…" while the call is out, the error in words in the row when it fails (`no_answer` for Page Timeout)
+- [x] Menu: paired devices, connected first then by name, with type icon and a connect switch that follows the `state` event; a small status line under the name ("Connected", "Paired", "Connecting…", or the error in words, `no_answer` for Page Timeout), and the switch's own waiting state while the call is out; only a click on the switch flips it
 - [ ] Menu: the switch only when `can_connect` or `can_disconnect` is true (B5.13), once M3c sends them; until then no connect switch for keyboards and mice (E1.3)
 - [ ] Menu: "Make Discoverable" sends `set_discoverable` with a 60 s timeout, and counts down locally from `discoverable_left`
 - [ ] Menu: "Bluetooth Settings…" opens M7

@@ -19,9 +19,6 @@
 /* Space between the icon, the name and the status in a row. */
 #define	ROW_SPACING	8
 
-/* The width of "Disconnecting…", the longest status. */
-#define	STATUS_CHARS	14
-
 /* Longer names end in "…". */
 #define	NAME_CHARS	30
 
@@ -68,6 +65,7 @@ struct applet_menu {
 struct switch_row {
 	struct applet_menu	*menu;
 	GtkWidget		*toggle;
+	int			 building;	/* the switch is being set up */
 	int			 is_power;
 	bdaddr_t		 address;
 	char			 label[BTMGR_NAME_SIZE];
@@ -107,13 +105,14 @@ static void	 flip_device(struct switch_row *row, int wanted);
 static gboolean	 on_state_set(GtkSwitch *toggle, gboolean wanted,
 		     gpointer data);
 static void	 on_row_activate(GtkMenuItem *item, gpointer data);
+static gboolean	 pointer_on_switch(GtkWidget *toggle, GdkEventButton *event);
 static gboolean	 on_row_release(GtkWidget *widget, GdkEventButton *event,
 		     gpointer data);
 static void	 free_closure_data(gpointer data, GClosure *closure);
 static GtkWidget *switch_item(struct switch_row *row, GtkWidget *content,
-		     int active);
+		     int state, int active);
 static void	 append_text(GtkWidget *menu, const char *text);
-static void	 pack_status(GtkWidget *content, const char *text, int spinning);
+static GtkWidget *two_lines(GtkWidget *title, const char *status_text);
 static void	 append_power(struct applet_menu *menu,
 		     const struct proto_adapter_state *adapter);
 static void	 append_device(struct applet_menu *menu,
@@ -241,30 +240,42 @@ forget_pending(struct applet_menu *menu, const bdaddr_t *address)
 }
 
 /* Short words for the B6.1 codes, shown in the row. */
+static const struct {
+	const char	*code;
+	const char	*text;
+} error_texts[] = {
+	{ "no_answer",		"Not responding" },
+	{ "timeout",		"Timed out" },
+	{ "audio_unavailable",	"No sound output" },
+	{ "stale_link_key",	"Pair again" },
+	{ "busy",		"Busy, try again" },
+	{ "powered_off",	"Bluetooth is off" },
+	{ "no_adapter",		"No adapter" },
+	{ "not_permitted",	"Not allowed" },
+	{ "not_found",		"Unknown device" },
+};
+
+#define	TEXT_FAILED		"Failed"
+#define	TEXT_CONNECTING		"Connecting…"
+#define	TEXT_DISCONNECTING	"Disconnecting…"
+#define	TEXT_CONNECTED		"Connected"
+#define	TEXT_PAIRED		"Paired"
+#define	TEXT_TURNING_ON		"Turning on…"
+#define	TEXT_TURNING_OFF	"Turning off…"
+#define	TEXT_ON			"On"
+#define	TEXT_OFF		"Off"
+
 static const char *
 error_text(const char *code)
 {
-	static const struct {
-		const char	*code;
-		const char	*text;
-	} texts[] = {
-		{ "no_answer",		"Not responding" },
-		{ "timeout",		"Timed out" },
-		{ "audio_unavailable",	"No sound output" },
-		{ "stale_link_key",	"Pair again" },
-		{ "busy",		"Busy, try again" },
-		{ "powered_off",	"Bluetooth is off" },
-		{ "no_adapter",		"No adapter" },
-		{ "not_permitted",	"Not allowed" },
-		{ "not_found",		"Unknown device" },
-	};
 	size_t	 text_index;
 
-	for (text_index = 0; text_index < G_N_ELEMENTS(texts); text_index++)
-		if (strcmp(code, texts[text_index].code) == 0)
-			return (texts[text_index].text);
+	for (text_index = 0; text_index < G_N_ELEMENTS(error_texts);
+	    text_index++)
+		if (strcmp(code, error_texts[text_index].code) == 0)
+			return (error_texts[text_index].text);
 
-	return ("Failed");
+	return (TEXT_FAILED);
 }
 
 static struct row_error *
@@ -447,8 +458,9 @@ flip_device(struct switch_row *row, int wanted)
 }
 
 /*
- * Every flip ends here: a click on the switch, on the row, or Enter. The
- * refill then draws the switch from the state, so a refused flip goes back.
+ * Every flip ends here: a click on the switch, or Enter on its row. TRUE
+ * keeps the trough at the real state while the knob shows the wanted one.
+ * The refill then draws the switch from the state, so a refused flip goes back.
  */
 static gboolean
 on_state_set(GtkSwitch *toggle, gboolean wanted, gpointer data)
@@ -456,6 +468,9 @@ on_state_set(GtkSwitch *toggle, gboolean wanted, gpointer data)
 	struct switch_row	*row = data;
 
 	(void)toggle;
+	if (row->building)
+		return (TRUE);
+
 	if (row->is_power)
 		flip_power(row, wanted);
 	else
@@ -476,15 +491,36 @@ on_row_activate(GtkMenuItem *item, gpointer data)
 	    !gtk_switch_get_active(GTK_SWITCH(row->toggle)));
 }
 
-/* Handled here so the menu stays open, as on macOS. */
+/* The switch draws on its parent's window, where its allocation is given. */
+static gboolean
+pointer_on_switch(GtkWidget *toggle, GdkEventButton *event)
+{
+	GtkAllocation	 area;
+	int		 x;
+	int		 y;
+
+	(void)gdk_window_get_device_position(gtk_widget_get_window(toggle),
+	    event->device, &x, &y, NULL);
+	gtk_widget_get_allocation(toggle, &area);
+
+	return (x >= area.x && x < area.x + area.width &&
+	    y >= area.y && y < area.y + area.height);
+}
+
+/*
+ * Only a click on the switch flips it, so a click on the name does not
+ * connect a device by mistake. Taken either way, so the menu stays open.
+ */
 static gboolean
 on_row_release(GtkWidget *widget, GdkEventButton *event, gpointer data)
 {
+	struct switch_row	*row = data;
 
 	if (event->button != 1)
 		return (FALSE);
 
-	on_row_activate(GTK_MENU_ITEM(widget), data);
+	if (pointer_on_switch(row->toggle, event))
+		on_row_activate(GTK_MENU_ITEM(widget), data);
 
 	return (TRUE);
 }
@@ -497,15 +533,26 @@ free_closure_data(gpointer data, GClosure *closure)
 	g_free(data);
 }
 
-/* A menu item holding content, with the switch on the right. */
+/*
+ * A menu item holding content, with the switch on the right: the trough
+ * shows the state, the knob shows active, which differ while a call is out.
+ */
 static GtkWidget *
-switch_item(struct switch_row *row, GtkWidget *content, int active)
+switch_item(struct switch_row *row, GtkWidget *content, int state,
+    int active)
 {
 	GtkWidget	*item;
 
 	row->toggle = gtk_switch_new();
-	/* Set before the signal, which would take it for a flip. */
+	g_signal_connect(row->toggle, "state-set", G_CALLBACK(on_state_set),
+	    row);
+
+	/* gtk_switch_set_state() moves the knob too, so it goes first. */
+	row->building = 1;
+	gtk_switch_set_state(GTK_SWITCH(row->toggle), state);
 	gtk_switch_set_active(GTK_SWITCH(row->toggle), active);
+	row->building = 0;
+
 	gtk_widget_set_can_focus(row->toggle, FALSE);
 	gtk_widget_set_valign(row->toggle, GTK_ALIGN_CENTER);
 	gtk_box_pack_end(GTK_BOX(content), row->toggle, FALSE, FALSE, 0);
@@ -513,8 +560,6 @@ switch_item(struct switch_row *row, GtkWidget *content, int active)
 	item = gtk_menu_item_new();
 	gtk_container_add(GTK_CONTAINER(item), content);
 	/* Freed with the item, which outlives the switch inside it. */
-	g_signal_connect(row->toggle, "state-set", G_CALLBACK(on_state_set),
-	    row);
 	g_signal_connect_data(item, "activate", G_CALLBACK(on_row_activate),
 	    row, free_closure_data, 0);
 	g_signal_connect(item, "button-release-event",
@@ -533,27 +578,30 @@ append_text(GtkWidget *menu, const char *text)
 	gtk_menu_shell_append(GTK_MENU_SHELL(menu), item);
 }
 
-/*
- * Greyed text left of the switch, after a spinner while a call is out. Always
- * the same width, as an open GTK menu keeps its first size.
- */
-static void
-pack_status(GtkWidget *content, const char *text, int spinning)
+/* The title over a small grey status line, as in the Windows 11 list. */
+static GtkWidget *
+two_lines(GtkWidget *title, const char *status_text)
 {
+	GtkWidget	*lines;
 	GtkWidget	*status;
-	GtkWidget	*spinner;
+	char		*markup;
 
-	status = gtk_label_new(text);
-	gtk_label_set_width_chars(GTK_LABEL(status), STATUS_CHARS);
-	gtk_label_set_xalign(GTK_LABEL(status), 1.0F);
+	gtk_label_set_xalign(GTK_LABEL(title), 0.0F);
+
+	status = gtk_label_new(NULL);
+	markup = g_markup_printf_escaped("<small>%s</small>", status_text);
+	gtk_label_set_markup(GTK_LABEL(status), markup);
+	g_free(markup);
+	gtk_label_set_xalign(GTK_LABEL(status), 0.0F);
+	gtk_label_set_ellipsize(GTK_LABEL(status), PANGO_ELLIPSIZE_END);
 	gtk_style_context_add_class(gtk_widget_get_style_context(status),
 	    "dim-label");
-	gtk_box_pack_end(GTK_BOX(content), status, FALSE, FALSE, 0);
 
-	spinner = gtk_spinner_new();
-	if (spinning)
-		gtk_spinner_start(GTK_SPINNER(spinner));
-	gtk_box_pack_end(GTK_BOX(content), spinner, FALSE, FALSE, 0);
+	lines = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+	gtk_box_pack_start(GTK_BOX(lines), title, FALSE, FALSE, 0);
+	gtk_box_pack_start(GTK_BOX(lines), status, FALSE, FALSE, 0);
+
+	return (lines);
 }
 
 /* "Bluetooth" in bold, with the switch on the right. */
@@ -565,33 +613,39 @@ append_power(struct applet_menu *menu,
 	GtkWidget		*content;
 	GtkWidget		*title;
 	GtkWidget		*item;
+	const char		*status_text;
+	int			 has_error;
 
 	row = g_new0(struct switch_row, 1);
 	row->menu = menu;
 	row->is_power = 1;
 
+	has_error = !menu->power_pending && menu->power_error.text != NULL;
+	if (menu->power_pending)
+		status_text = menu->power_wanted ? TEXT_TURNING_ON :
+		    TEXT_TURNING_OFF;
+	else if (has_error)
+		status_text = menu->power_error.text;
+	else
+		status_text = adapter->powered ? TEXT_ON : TEXT_OFF;
+
 	title = gtk_label_new(NULL);
 	gtk_label_set_markup(GTK_LABEL(title), "<b>Bluetooth</b>");
-	gtk_label_set_xalign(GTK_LABEL(title), 0.0F);
 
 	content = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, ROW_SPACING);
-	gtk_box_pack_start(GTK_BOX(content), title, TRUE, TRUE, 0);
+	gtk_box_pack_start(GTK_BOX(content), two_lines(title, status_text),
+	    TRUE, TRUE, 0);
 
-	item = switch_item(row, content, menu->power_pending ?
-	    menu->power_wanted : adapter->powered);
-	if (menu->power_pending)
-		pack_status(content, "", 1);
-	else if (menu->power_error.text != NULL) {
-		pack_status(content, menu->power_error.text, 0);
+	item = switch_item(row, content, adapter->powered,
+	    menu->power_pending ? menu->power_wanted : adapter->powered);
+	if (has_error)
 		gtk_widget_set_tooltip_text(item, menu->power_error.tooltip);
-	} else
-		pack_status(content, "", 0);
 
 	gtk_menu_shell_append(GTK_MENU_SHELL(menu->gtk_menu), item);
 }
 
 /*
- * The type icon, the name, the status with a spinner, then the switch.
+ * The type icon, the name over its status, then the switch.
  * Greyed while Bluetooth is off.
  */
 static void
@@ -604,6 +658,7 @@ append_device(struct applet_menu *menu, const struct proto_device *device,
 	GtkWidget			*content;
 	GtkWidget			*name;
 	GtkWidget			*item;
+	const char			*status_text;
 	int				 active;
 
 	row = g_new0(struct switch_row, 1);
@@ -611,8 +666,19 @@ append_device(struct applet_menu *menu, const struct proto_device *device,
 	row->address = device->address;
 	device_label(device, row->label, sizeof(row->label));
 
+	pending = find_pending(menu, &device->address);
+	active = pending != NULL ? pending->connecting : connected;
+
+	error = find_error(menu, &device->address);
+	if (pending != NULL)
+		status_text = pending->connecting ? TEXT_CONNECTING :
+		    TEXT_DISCONNECTING;
+	else if (error != NULL)
+		status_text = error->text;
+	else
+		status_text = connected ? TEXT_CONNECTED : TEXT_PAIRED;
+
 	name = gtk_label_new(row->label);
-	gtk_label_set_xalign(GTK_LABEL(name), 0.0F);
 	gtk_label_set_ellipsize(GTK_LABEL(name), PANGO_ELLIPSIZE_END);
 	gtk_label_set_max_width_chars(GTK_LABEL(name), NAME_CHARS);
 
@@ -620,10 +686,8 @@ append_device(struct applet_menu *menu, const struct proto_device *device,
 	gtk_box_pack_start(GTK_BOX(content),
 	    gtk_image_new_from_icon_name(device_icon(device),
 	    GTK_ICON_SIZE_MENU), FALSE, FALSE, 0);
-	gtk_box_pack_start(GTK_BOX(content), name, TRUE, TRUE, 0);
-
-	pending = find_pending(menu, &device->address);
-	active = pending != NULL ? pending->connecting : connected;
+	gtk_box_pack_start(GTK_BOX(content), two_lines(name, status_text),
+	    TRUE, TRUE, 0);
 
 	/* Packed from the right: the switch first, in switch_item. */
 	if (!active && !device_can_connect(device)) {
@@ -631,18 +695,10 @@ append_device(struct applet_menu *menu, const struct proto_device *device,
 		item = gtk_menu_item_new();
 		gtk_container_add(GTK_CONTAINER(item), content);
 	} else {
-		item = switch_item(row, content, active);
+		item = switch_item(row, content, connected, active);
 	}
-
-	error = find_error(menu, &device->address);
-	if (pending != NULL)
-		pack_status(content, pending->connecting ? "Connecting…" :
-		    "Disconnecting…", 1);
-	else if (error != NULL) {
-		pack_status(content, error->text, 0);
+	if (pending == NULL && error != NULL)
 		gtk_widget_set_tooltip_text(item, error->tooltip);
-	} else
-		pack_status(content, "", 0);
 
 	gtk_widget_set_sensitive(item, powered);
 	gtk_menu_shell_append(GTK_MENU_SHELL(menu->gtk_menu), item);
