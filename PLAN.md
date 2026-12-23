@@ -244,16 +244,25 @@ Per `SPEC.md` C5. Behind a setting.
 ## M7: Settings window
 
 - [ ] Prerequisite: the M3c items it uses (`set_trusted`, `set_alias`, the import of A4.4, `stale_link_key`, the `devices` array)
-- [ ] One window only: "Bluetooth Settings…" in the applet brings the open window to the front
+- [x] One window only: "Bluetooth Settings…" in the applet brings the open window to the front
 - [ ] Adapter: name, address, on/off (`set_power`), "Make Discoverable" with the `discoverable_left` countdown
-- [ ] Scan: start a scan, list `device_found` results with name, type icon and signal (RSSI)
-- [ ] Pairing: PIN entry when asked (B4.4), each A6 step from `pairing_progress`, and `pin_required` or `not_in_pairing_mode` explained in words
-- [ ] Device list: Connect or Disconnect per B5.13, "Connecting" per B5.9, alias editing (`set_alias`), trust switch (`set_trusted`), shown on and greyed out for HID, remove
+- [x] Scan: the window scans by itself while open, and lists `device_found` results live with name and type icon
+- [x] Scan: a 2 s pause between scans, and a note that paired devices may not reconnect while searching
+- [ ] Scan: signal (RSSI) per found device
+- [ ] A `connect` or a D1.10 call stops a running scan first, and a scan waits for it (B4.13)
+- [x] Pairing: a click on a found device pairs it with 0000, with no dialog
+- [ ] Pairing: a keyboard gets a random PIN shown to type on it
+- [ ] Pairing: the PIN dialog when the guessed PIN fails (B4.4), and `pin_required` or `not_in_pairing_mode` explained in words
+- [ ] Pairing: each A6 step from `pairing_progress`
+- [x] Device list: remove, after a confirmation
+- [x] Device list: Connect or Disconnect switch per B5.13, "Connecting" per B5.9
+- [ ] Device list: alias editing (`set_alias`), trust switch (`set_trusted`), shown on and greyed out for HID
 - [ ] Latency setting for an audio device (`set_latency`)
 - [ ] Stale key recovery in one click, once M3c has `stale_link_key`
 - [ ] Strip bidi overrides and C1 controls from device names before showing them
 - [ ] Every B6 error shown in the window, in words, not only logged
 - [ ] `.desktop` entry with `Categories=Settings;HardwareSettings;`
+- [ ] Bluetooth Low Energy keyboards and mice (HID over GATT), such as the Keychron K3 Max SE: LE scan, LE pairing, and an input path, as `bthidd` handles only classic devices
 
 ## M8: AppIndicator/SNI frontend
 

@@ -14,6 +14,7 @@ MAN=
 SRCS=		main.c \
 		applet_icon.c \
 		applet_menu.c \
+		device_text.c \
 		daemon_link.c \
 		ipc_client.c \
 		linebuf.c \
@@ -32,6 +33,7 @@ CFLAGS+=	-I${.CURDIR}/../lib/libbtmgr
 # on daemon, and this -I is what that costs every consumer.
 CFLAGS+=	-I${.CURDIR}/../daemon/src
 CFLAGS+=	-I/usr/local/include
+CFLAGS+=	-DSETTINGS_PROGRAM=\"${PREFIX}/bin/bluetoothmgr-settings\"
 CFLAGS+=	-Wall -Wextra
 
 # See daemon/Makefile: a command-line CFLAGS assignment would replace the

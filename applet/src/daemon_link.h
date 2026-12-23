@@ -23,12 +23,19 @@ enum applet_state {
 typedef void	(*daemon_link_changed)(enum applet_state state,
 		    const char *detail, void *data);
 
+/* Every event but state, such as device_found; valid only during the call. */
+typedef void	(*daemon_link_event)(const struct proto_msg *event,
+		    void *data);
+
 struct daemon_link;
 
 /* Calls changed once before returning, then on every change. */
 struct daemon_link	*daemon_link_new(daemon_link_changed changed,
 			    void *data);
 void			 daemon_link_free(struct daemon_link *link);
+void			 daemon_link_set_event_handler(
+			    struct daemon_link *link,
+			    daemon_link_event handler, void *data);
 
 /* The last state event, or NULL while there is none. */
 const struct proto_adapter_state *daemon_link_adapter(

@@ -11,6 +11,7 @@ SUBDIR=		lib \
 		daemon \
 		applet \
 		statusicon \
+		settings \
 		tools
 
 SUBDIR_PARALLEL=
@@ -27,7 +28,7 @@ ANALYZE_SRCS!=	echo lib/libbtmgr/*.c common/*.c daemon/src/*.c \
 		tools/btmgr-prototest/*.c tools/btmgr-linetest/*.c \
 		tools/btmgr-clienttest/*.c tools/btmgr-sesstest/*.c \
 		tools/btmgr-inflighttest/*.c applet/src/*.c \
-		statusicon/src/*.c
+		statusicon/src/*.c settings/src/*.c
 
 TIDY?=		clang-tidy19
 

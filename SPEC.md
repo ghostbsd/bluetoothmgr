@@ -352,6 +352,9 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
   `devices.json`. `latency` must be an integer from -2000 to 2000. A request
   without it, or with a value outside that range, is `bad_json`. A device that
   is not in `devices.json` must be refused with `not_found`.
+- **B4.13** Before a `connect` or a D1.10 call sends `Create_Connection`, the
+  daemon must send `Inquiry_Cancel` if a scan is running. A `scan` start must
+  be refused with `busy` while a `connect` or a D1.10 call is out.
 
 ## B5. State object
 

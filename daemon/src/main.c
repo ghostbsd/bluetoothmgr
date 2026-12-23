@@ -178,6 +178,7 @@ struct daemon {
 	int		 unadmitted_full;
 	time_t		 discoverable_until;	/* 0 when not reverting */
 	int		 scanning;
+	int		 scan_extended;		/* our scan set the extended inquiry mode */
 	time_t		 scan_until;
 	struct client	*scan_client;
 	int		 scan_id;
@@ -262,8 +263,12 @@ static void	name_request_done(struct daemon *d);
 static void	pair_inquiry_found(struct daemon *d);
 static void	pair_inquiry_done(struct daemon *d);
 static void	naming_failed(struct daemon *d);
+static void	start_extended_inquiry(struct daemon *d);
+static void	end_extended_inquiry(struct daemon *d);
 static void	finish_scan_start(struct daemon *d, int status);
 static void	finish_scan_stop(struct daemon *d, int status);
+static int	connect_running(const struct daemon *d);
+static void	cancel_scan_for_connect(struct daemon *d);
 static void	remember_scan(struct daemon *d, int inquiry_scan,
 		    int page_scan);
 static void	open_devd(struct daemon *d);
@@ -445,6 +450,7 @@ tick(struct daemon *d, time_t now)
 		syslog(LOG_INFO, "scan ended with no inquiry complete");
 		d->scanning = 0;
 		d->scan_until = 0;
+		end_extended_inquiry(d);
 		ask_next_name(d);
 	}
 
@@ -846,6 +852,7 @@ on_completion(const struct listen_report *r, void *arg)
 		d->scanning = 0;
 		d->scan_until = 0;
 		d->dirty = 1;
+		end_extended_inquiry(d);
 		ask_next_name(d);
 		return;
 	}
@@ -1662,6 +1669,7 @@ call_next_audio(struct daemon *d)
 		/* A client's connect to the same device is the same call. */
 		if (is_connected(d, address) || inflight_has(&d->pending, INFLIGHT_CONNECT, address))
 			continue;
+		cancel_scan_for_connect(d);
 		if (btmgr_connect_start(d->last.adapter.node, address) < 0) {
 			syslog(LOG_ERR, "could not call an audio device: %m");
 			continue;
@@ -1827,6 +1835,7 @@ static void
 remember_seen(struct daemon *d, const struct listen_report *r)
 {
 	struct seen_device	*entry = NULL;
+	char			 name[BTMGR_NAME_SIZE];
 	int			 i;
 
 	for (i = 0; i < d->seen_count; i++)
@@ -1844,6 +1853,12 @@ remember_seen(struct daemon *d, const struct listen_report *r)
 		/* Seen again with no name yet: worth another round. */
 		entry->name_tries = 0;
 	}
+
+	/* An Extended Inquiry Result names the device, so B7.3 skips it. */
+	if (r->name[0] != '\0' &&
+	    btmgr_sanitise_utf8(r->name, name, sizeof(name)) == 0 &&
+	    name[0] != '\0')
+		(void)strlcpy(entry->name, name, sizeof(entry->name));
 
 	/* The inquiry of a pair request is not a scan. */
 	if (d->scanning)
@@ -2003,6 +2018,37 @@ seen_type(const struct daemon *d, const uint8_t *address)
 	return (NULL);
 }
 
+/*
+ * Names arrive with the results, not after the scan. Sent before every scan,
+ * since an HCI reset clears both. Without it the scan runs in the plain mode.
+ */
+static void
+start_extended_inquiry(struct daemon *d)
+{
+
+	if (btmgr_set_event_mask(d->last.adapter.node,
+	    NG_HCI_EVMSK_DEFAULT | BTMGR_EVMSK_EXT_INQUIRY_RESULT) < 0 ||
+	    btmgr_set_inquiry_mode(d->last.adapter.node,
+	    BTMGR_INQUIRY_MODE_EXTENDED) < 0) {
+		syslog(LOG_INFO, "extended inquiry: %m; scanning without it");
+		return;
+	}
+	d->scan_extended = 1;
+}
+
+/* Back to the mode hccontrol inquiry and bt_devinquiry understand. */
+static void
+end_extended_inquiry(struct daemon *d)
+{
+
+	if (!d->scan_extended)
+		return;
+	d->scan_extended = 0;
+	if (btmgr_set_inquiry_mode(d->last.adapter.node,
+	    BTMGR_INQUIRY_MODE_STANDARD) < 0)
+		syslog(LOG_WARNING, "could not restore the inquiry mode: %m");
+}
+
 /* B4.8. status is the controller's Command_Status, or -1 if none came. */
 static void
 finish_scan_start(struct daemon *d, int status)
@@ -2024,6 +2070,8 @@ finish_scan_start(struct daemon *d, int status)
 	/* B4.8. The controller may still accept it; nothing may run unseen. */
 	if (status < 0 && d->last.powered)
 		(void)btmgr_inquiry_cancel(d->last.adapter.node);
+	if (status != 0)
+		end_extended_inquiry(d);
 
 	if (c == NULL)
 		return;
@@ -2061,6 +2109,7 @@ finish_scan_stop(struct daemon *d, int status)
 		d->scanning = 0;
 		d->scan_until = 0;
 		d->dirty = 1;
+		end_extended_inquiry(d);
 		ask_next_name(d);
 	}
 
@@ -2076,6 +2125,32 @@ finish_scan_stop(struct daemon *d, int status)
 		(void)snprintf(detail, sizeof(detail),
 		    "controller reported status 0x%02x", status);
 		reply(d, c, proto_error(id, "io_error", detail));
+	}
+}
+
+/* B4.13: a client's connect or a D1.10 call is out. */
+static int
+connect_running(const struct daemon *d)
+{
+
+	return (d->call_until != 0 || inflight_has_kind(&d->pending, INFLIGHT_CONNECT));
+}
+
+/* B4.13: many controllers fail a page during an inquiry. finish_scan_stop() answers it. */
+static void
+cancel_scan_for_connect(struct daemon *d)
+{
+
+	if (!d->scanning || d->scan_status_until != 0)
+		return;
+
+	d->scan_client = NULL;
+	d->scan_stopping = 1;
+	d->scan_status_until = now_mono() + SCAN_STATUS_TIMEOUT_SEC;
+	if (btmgr_inquiry_cancel(d->last.adapter.node) < 0) {
+		syslog(LOG_WARNING, "could not stop the scan for a connect: %m");
+		d->scan_status_until = 0;
+		d->scan_stopping = 0;
 	}
 }
 
@@ -2178,6 +2253,7 @@ handle_line(struct daemon *d, struct client *c, const char *line, size_t len)
 			return;
 		}
 		end_audio_calls(d);
+		cancel_scan_for_connect(d);
 
 		/*
 		 * Park the request BEFORE sending, so a completion that
@@ -2294,6 +2370,10 @@ handle_line(struct daemon *d, struct client *c, const char *line, size_t len)
 			reply(d, c, proto_error(cmd.id, "busy", "a pairing is looking for its device"));
 			return;
 		}
+		if (connect_running(d)) {
+			reply(d, c, proto_error(cmd.id, "busy", "a device is connecting"));
+			return;
+		}
 
 		duration = cmd.has_duration ? cmd.duration : SCAN_DEFAULT_SEC;
 		if (duration < 1 || duration > BTMGR_INQUIRY_MAX_SEC) {
@@ -2308,11 +2388,15 @@ handle_line(struct daemon *d, struct client *c, const char *line, size_t len)
 		d->scan_duration = duration;
 		d->scan_status_until = now_mono() + SCAN_STATUS_TIMEOUT_SEC;
 
+		start_extended_inquiry(d);
 		if (btmgr_inquiry_start(d->last.adapter.node, duration) < 0) {
+			int	start_error = errno;
+
 			d->scan_client = NULL;
 			d->scan_status_until = 0;
+			end_extended_inquiry(d);
 			reply(d, c, proto_error(cmd.id, "io_error",
-			    strerror(errno)));
+			    strerror(start_error)));
 			return;
 		}
 
@@ -2515,6 +2599,8 @@ refresh_hci(struct daemon *d)
 
 	d->scanning = 0;
 	d->scan_until = 0;
+	/* A powered off or new adapter starts in the standard mode. */
+	d->scan_extended = 0;
 	d->naming_until = 0;
 	d->call_count = 0;
 	d->call_next = 0;

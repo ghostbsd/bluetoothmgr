@@ -11,13 +11,18 @@
 #include <gtk/gtk.h>
 
 #include "applet_menu.h"
-#include "btaddr.h"
+#include "device_text.h"
 
 /* The daemon's detail, or the hint for no_answer. */
 #define	MENU_TEXT_SIZE	(BTMGR_DETAIL_MAX + 1)
 
 /* Space between the icon, the name and the status in a row. */
 #define	ROW_SPACING	8
+
+/* The Makefiles set it from PREFIX. */
+#ifndef SETTINGS_PROGRAM
+#define	SETTINGS_PROGRAM	"/usr/local/bin/bluetoothmgr-settings"
+#endif
 
 /* Longer names end in "…". */
 #define	NAME_CHARS	30
@@ -77,19 +82,12 @@ struct sorted_device {
 	int				 connected;
 };
 
-static void	 device_label(const struct proto_device *device, char *out,
-		     size_t out_size);
-static const char *device_icon(const struct proto_device *device);
-static int	 device_can_connect(const struct proto_device *device);
-static int	 device_connected(const struct proto_adapter_state *adapter,
-		     const bdaddr_t *address);
 static gint	 compare_devices(gconstpointer first, gconstpointer second,
 		     gpointer data);
 static const struct pending_device *find_pending(
 		     const struct applet_menu *menu, const bdaddr_t *address);
 static void	 forget_pending(struct applet_menu *menu,
 		     const bdaddr_t *address);
-static const char *error_text(const char *code);
 static struct row_error *find_error(struct applet_menu *menu,
 		     const bdaddr_t *address);
 static struct row_error *new_error(struct applet_menu *menu,
@@ -118,75 +116,14 @@ static void	 append_power(struct applet_menu *menu,
 static void	 append_device(struct applet_menu *menu,
 		     const struct proto_device *device, int connected,
 		     int powered);
+static void	 on_settings_exit(GPid pid, gint status, gpointer data);
+static void	 on_settings_activate(GtkMenuItem *item, gpointer data);
+static void	 append_settings(struct applet_menu *menu);
 static void	 destroy_child(GtkWidget *child, gpointer data);
 static void	 fill(struct applet_menu *menu);
 static gboolean	 on_refill(gpointer data);
 static void	 schedule_refill(struct applet_menu *menu);
 static void	 on_menu_destroy(GtkWidget *widget, gpointer data);
-
-/* The friendly name, then the hosts alias, then the address. */
-static void
-device_label(const struct proto_device *device, char *out, size_t out_size)
-{
-
-	if (device->name[0] != '\0')
-		(void)g_strlcpy(out, device->name, out_size);
-	else if (device->alias[0] != '\0')
-		(void)g_strlcpy(out, device->alias, out_size);
-	else
-		btmgr_address_format(device->address.b, out, out_size);
-}
-
-/* Icon names for the B5.3 types. */
-static const char *
-device_icon(const struct proto_device *device)
-{
-	static const struct {
-		const char	*type;
-		const char	*icon;
-	} icons[] = {
-		{ "headset",	"audio-headset" },
-		{ "headphones",	"audio-headphones" },
-		{ "speaker",	"audio-speakers" },
-		{ "keyboard",	"input-keyboard" },
-		{ "mouse",	"input-mouse" },
-		{ "phone",	"phone" },
-		{ "computer",	"computer" },
-		{ "av",		"video-display" },
-	};
-	size_t	 icon_index;
-
-	for (icon_index = 0; icon_index < G_N_ELEMENTS(icons); icon_index++)
-		if (strcmp(device->type, icons[icon_index].type) == 0)
-			return (icons[icon_index].icon);
-
-	return ("bluetooth");
-}
-
-/* E1.3, until M3c sends can_connect (B5.11). */
-static int
-device_can_connect(const struct proto_device *device)
-{
-
-	return (strcmp(device->type, "keyboard") != 0 &&
-	    strcmp(device->type, "mouse") != 0);
-}
-
-static int
-device_connected(const struct proto_adapter_state *adapter,
-    const bdaddr_t *address)
-{
-	int	 connection_index;
-
-	for (connection_index = 0; connection_index < adapter->connection_count;
-	    connection_index++)
-		if (adapter->connections[connection_index].acl &&
-		    memcmp(&adapter->connections[connection_index].address,
-		    address, sizeof(*address)) == 0)
-			return (1);
-
-	return (0);
-}
 
 /* Connected first, then by name, as gnome-shell does. */
 static gint
@@ -239,44 +176,10 @@ forget_pending(struct applet_menu *menu, const bdaddr_t *address)
 	}
 }
 
-/* Short words for the B6.1 codes, shown in the row. */
-static const struct {
-	const char	*code;
-	const char	*text;
-} error_texts[] = {
-	{ "no_answer",		"Not responding" },
-	{ "timeout",		"Timed out" },
-	{ "audio_unavailable",	"No sound output" },
-	{ "stale_link_key",	"Pair again" },
-	{ "busy",		"Busy, try again" },
-	{ "powered_off",	"Bluetooth is off" },
-	{ "no_adapter",		"No adapter" },
-	{ "not_permitted",	"Not allowed" },
-	{ "not_found",		"Unknown device" },
-};
-
-#define	TEXT_FAILED		"Failed"
-#define	TEXT_CONNECTING		"Connecting…"
-#define	TEXT_DISCONNECTING	"Disconnecting…"
-#define	TEXT_CONNECTED		"Connected"
-#define	TEXT_PAIRED		"Paired"
 #define	TEXT_TURNING_ON		"Turning on…"
 #define	TEXT_TURNING_OFF	"Turning off…"
 #define	TEXT_ON			"On"
 #define	TEXT_OFF		"Off"
-
-static const char *
-error_text(const char *code)
-{
-	size_t	 text_index;
-
-	for (text_index = 0; text_index < G_N_ELEMENTS(error_texts);
-	    text_index++)
-		if (strcmp(code, error_texts[text_index].code) == 0)
-			return (error_texts[text_index].text);
-
-	return (TEXT_FAILED);
-}
 
 static struct row_error *
 find_error(struct applet_menu *menu, const bdaddr_t *address)
@@ -330,12 +233,8 @@ static void
 set_error(struct row_error *error, const char *code, const char *detail)
 {
 
-	error->text = error_text(code);
-	if (strcmp(code, "no_answer") == 0)
-		detail = "Turn it on, bring it closer, or disconnect it from "
-		    "the other device.";
-	(void)g_strlcpy(error->tooltip, detail[0] != '\0' ? detail : code,
-	    sizeof(error->tooltip));
+	error->text = device_error_text(code);
+	(void)g_strlcpy(error->tooltip, device_error_tooltip(code, detail), sizeof(error->tooltip));
 }
 
 /* 0 once the request is out; otherwise the row's error is set. */
@@ -705,6 +604,52 @@ append_device(struct applet_menu *menu, const struct proto_device *device,
 }
 
 static void
+on_settings_exit(GPid pid, gint status, gpointer data)
+{
+
+	(void)status;
+	(void)data;
+	g_spawn_close_pid(pid);
+}
+
+/*
+ * Kept as our child: g_spawn_async otherwise forks twice, the window ends up
+ * under init, and the daemon's A9.4 walk cannot reach the login session.
+ */
+static void
+on_settings_activate(GtkMenuItem *item, gpointer data)
+{
+	gchar	*argv[] = { (gchar *)SETTINGS_PROGRAM, NULL };
+	GError	*error;
+	GPid	 pid;
+
+	(void)item;
+	(void)data;
+	error = NULL;
+	if (!g_spawn_async(NULL, argv, NULL, G_SPAWN_DO_NOT_REAP_CHILD, NULL,
+	    NULL, &pid, &error)) {
+		g_warning("could not start bluetoothmgr-settings: %s",
+		    error->message);
+		g_error_free(error);
+		return;
+	}
+	g_child_watch_add(pid, on_settings_exit, NULL);
+}
+
+static void
+append_settings(struct applet_menu *menu)
+{
+	GtkWidget	*item;
+
+	gtk_menu_shell_append(GTK_MENU_SHELL(menu->gtk_menu),
+	    gtk_separator_menu_item_new());
+	item = gtk_menu_item_new_with_label("Bluetooth Settings…");
+	g_signal_connect(item, "activate", G_CALLBACK(on_settings_activate),
+	    NULL);
+	gtk_menu_shell_append(GTK_MENU_SHELL(menu->gtk_menu), item);
+}
+
+static void
 destroy_child(GtkWidget *child, gpointer data)
 {
 
@@ -726,6 +671,7 @@ fill(struct applet_menu *menu)
 	if (adapter == NULL || !adapter->adapter_present) {
 		append_text(menu->gtk_menu, adapter == NULL ?
 		    "BluetoothMgr is not running" : "No Bluetooth adapter");
+		append_settings(menu);
 		gtk_widget_show_all(menu->gtk_menu);
 		return;
 	}
@@ -752,6 +698,7 @@ fill(struct applet_menu *menu)
 		append_device(menu, sorted[device_index].device,
 		    sorted[device_index].connected, adapter->powered);
 
+	append_settings(menu);
 	gtk_widget_show_all(menu->gtk_menu);
 }
 

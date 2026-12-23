@@ -31,6 +31,8 @@
 struct daemon_link {
 	daemon_link_changed	 changed;
 	void			*data;
+	daemon_link_event	 event_handler;	/* NULL when none */
+	void			*event_data;
 	struct btmgr_ipc	*conn;
 	guint			 watch;		/* fd source, 0 when none */
 	guint			 retry;		/* timer source, 0 when none */
@@ -189,8 +191,11 @@ on_event(const struct proto_msg *event, void *data)
 	struct daemon_link	*link = data;
 	enum applet_state	 state;
 
-	if (!event->has_state)
+	if (!event->has_state) {
+		if (link->event_handler != NULL)
+			link->event_handler(event, link->event_data);
 		return;
+	}
 
 	link->got_state = 1;
 	link->adapter = event->state;
@@ -323,6 +328,15 @@ daemon_link_new(daemon_link_changed changed, void *data)
 	connect_daemon(link);
 
 	return (link);
+}
+
+void
+daemon_link_set_event_handler(struct daemon_link *link,
+    daemon_link_event handler, void *data)
+{
+
+	link->event_handler = handler;
+	link->event_data = data;
 }
 
 void
