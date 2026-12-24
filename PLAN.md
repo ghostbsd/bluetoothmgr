@@ -249,7 +249,7 @@ Per `SPEC.md` C5. Behind a setting.
 - [x] Scan: the window scans by itself while open, and lists `device_found` results live with name and type icon
 - [x] Scan: a 2 s pause between scans, and a note that paired devices may not reconnect while searching
 - [ ] Scan: signal (RSSI) per found device
-- [ ] A `connect` or a D1.10 call stops a running scan first, and a scan waits for it (B4.13)
+- [x] A `connect` or a D1.10 call stops a running scan first, and a scan waits for it (B4.13)
 - [x] Pairing: a click on a found device pairs it with 0000, with no dialog
 - [ ] Pairing: a keyboard gets a random PIN shown to type on it
 - [ ] Pairing: the PIN dialog when the guessed PIN fails (B4.4), and `pin_required` or `not_in_pairing_mode` explained in words

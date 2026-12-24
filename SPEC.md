@@ -357,8 +357,12 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
   without it, or with a value outside that range, is `bad_json`. A device that
   is not in `devices.json` must be refused with `not_found`.
 - **B4.13** Before a `connect` or a D1.10 call sends `Create_Connection`, the
-  daemon must send `Inquiry_Cancel` if a scan is running. A `scan` start must
-  be refused with `busy` while a `connect` or a D1.10 call is out.
+  daemon must send `Inquiry_Cancel` if a scan is running, and must not send
+  `Create_Connection` until the scan has stopped. A scan whose start still
+  awaits its status must be cancelled once status 0 is seen. If the scan cannot
+  be stopped, the `connect` must fail with `io_error`. A `scan` start must be
+  refused with `busy` while a `connect` or a D1.10 call is out, even while the
+  scan it waits for is still running.
 
 ## B5. State object
 
