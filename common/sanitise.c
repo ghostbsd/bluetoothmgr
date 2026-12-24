@@ -18,6 +18,7 @@
 #include "sanitise.h"
 
 static size_t	 utf8_sequence_len(const unsigned char *s, size_t avail);
+static int	 is_hidden_control(const unsigned char *s, size_t seq);
 static int	 alias_byte_ok(unsigned char c);
 static int	 is_separator(unsigned char c);
 static int	 is_alnum(unsigned char c);
@@ -149,6 +150,60 @@ btmgr_sanitise_utf8(const char *in, char *out, size_t outlen)
 		i += seq;
 	}
 	out[len] = '\0';
+
+	return (0);
+}
+
+/* A7.5. The sequences are UTF-8 for the code points the item lists. */
+static int
+is_hidden_control(const unsigned char *s, size_t seq)
+{
+
+	/* U+0080 to U+009F, the C1 controls. */
+	if (seq == 2 && s[0] == 0xc2 && s[1] <= 0x9f)
+		return (1);
+	if (seq != 3 || s[0] != 0xe2)
+		return (0);
+	/* U+202A to U+202E, the embeddings and overrides. */
+	if (s[1] == 0x80 && s[2] >= 0xaa && s[2] <= 0xae)
+		return (1);
+	/* U+2066 to U+2069, the isolates. */
+	return (s[1] == 0x81 && s[2] >= 0xa6 && s[2] <= 0xa9);
+}
+
+/* A7.5. Reads ahead of where it writes, so in may be out. */
+int
+btmgr_sanitise_display(const char *in, char *out, size_t outlen)
+{
+	const unsigned char	*bytes;
+	size_t			 i, len, seq, kept;
+
+	if (in == NULL || out == NULL) {
+		errno = EINVAL;
+		return (-1);
+	}
+
+	len = strlen(in);
+	if (outlen < len + 1) {
+		errno = ENAMETOOLONG;
+		return (-1);
+	}
+
+	bytes = (const unsigned char *)in;
+	kept = 0;
+
+	for (i = 0; i < len; i += seq) {
+		seq = utf8_sequence_len(bytes + i, len - i);
+		/* Not UTF-8 is B1.4's job; the byte passes. */
+		if (seq == 0)
+			seq = 1;
+		else if (is_hidden_control(bytes + i, seq))
+			continue;
+
+		memmove(out + kept, bytes + i, seq);
+		kept += seq;
+	}
+	out[kept] = '\0';
 
 	return (0);
 }

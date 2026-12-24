@@ -259,7 +259,7 @@ Per `SPEC.md` C5. Behind a setting.
 - [ ] Device list: alias editing (`set_alias`), trust switch (`set_trusted`), shown on and greyed out for HID
 - [ ] Latency setting for an audio device (`set_latency`)
 - [ ] Stale key recovery in one click, once M3c has `stale_link_key`
-- [ ] Strip bidi overrides and C1 controls from device names before showing them
+- [x] Strip bidi overrides and C1 controls from device names before showing them (A7.5)
 - [ ] Every B6 error shown in the window, in words, not only logged
 - [ ] `.desktop` entry with `Categories=Settings;HardwareSettings;`
 - [ ] Bluetooth Low Energy keyboards and mice (HID over GATT), such as the Keychron K3 Max SE: LE scan, LE pairing, and an input path, as `bthidd` handles only classic devices

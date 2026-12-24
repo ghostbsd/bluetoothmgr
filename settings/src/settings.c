@@ -4,6 +4,8 @@
  * bluetoothmgr-settings - the BluetoothMgr settings window. PLAN.md M7.
  */
 
+#include <stdlib.h>
+
 #include <gtk/gtk.h>
 
 #include "daemon_link.h"
@@ -65,7 +67,7 @@ struct pair_request {
 	enum pair_stage	 stage;
 	int		 stop_sent;
 	int		 asked;		/* the PIN is the user's, so no dialog follows */
-	int		 keyboard;	/* the PIN is typed on the device */
+	int		 typed;		/* the PIN is typed on the device, so the row shows it */
 	bdaddr_t	 address;
 	char		 name[BTMGR_NAME_SIZE];
 	char		 label[BTMGR_NAME_SIZE];
@@ -86,6 +88,7 @@ struct settings_ui {
 	char			 link_detail[128];	/* why there is no state */
 	guint			 scan_retry;	/* retry or pause timer, 0 when none */
 	int			 scan_asked;	/* a scan start is out */
+	int			 held_for_scan;	/* the window is gone; the program waits for that start's reply */
 	int			 was_scanning;
 	guint			 refill_source;	/* idle refill, 0 when none */
 	int			 found_count;
@@ -110,7 +113,7 @@ static gint		 compare_labels(gconstpointer first,
 static int		 is_paired(const struct proto_adapter_state *adapter,
 			    const bdaddr_t *address);
 static GtkWidget	*device_row(const struct proto_device *device,
-			    const char *status_text);
+			    const char *status_text, const char *code);
 static struct device_action *find_action(struct settings_ui *ui, const bdaddr_t *address);
 static void		 forget_action(struct settings_ui *ui, const bdaddr_t *address);
 static struct device_failure *find_failure(struct settings_ui *ui, const bdaddr_t *address);
@@ -156,6 +159,7 @@ static void		 on_event(const struct proto_msg *event, void *data);
 static void		 on_state_changed(enum applet_state state,
 			    const char *detail, void *data);
 static void		 on_window_destroy(GtkWidget *window, gpointer data);
+static void		 send_scan_stop(struct settings_ui *ui);
 static GtkWidget	*heading(const char *text);
 static GtkWidget	*framed(GtkWidget *list);
 static void		 build_window(struct settings_ui *ui,
@@ -193,14 +197,17 @@ is_paired(const struct proto_adapter_state *adapter, const bdaddr_t *address)
 	return (0);
 }
 
-/* status_text NULL gives a one-line row. */
+/* status_text NULL gives a one-line row. code is a PIN to read at a glance, or NULL. */
 static GtkWidget *
-device_row(const struct proto_device *device, const char *status_text)
+device_row(const struct proto_device *device, const char *status_text, const char *code)
 {
 	GtkWidget	*row;
 	GtkWidget	*lines;
 	GtkWidget	*name;
 	GtkWidget	*status;
+	GtkWidget	*digits;
+	size_t		 half;
+	char		 grouped[BTMGR_PIN_MAX + 2];
 	char		*markup;
 	char		 label[BTMGR_NAME_SIZE];
 
@@ -223,6 +230,19 @@ device_row(const struct proto_device *device, const char *status_text)
 		gtk_style_context_add_class(
 		    gtk_widget_get_style_context(status), "dim-label");
 		gtk_box_pack_start(GTK_BOX(lines), status, FALSE, FALSE, 0);
+	}
+	/* Large and in two halves: the device waits only 30 s for it. */
+	if (code != NULL) {
+		/* Grouped first: g_markup_printf_escaped takes no "%.*s". */
+		half = strlen(code) / 2;
+		(void)g_snprintf(grouped, sizeof(grouped), "%.*s %s", (int)half, code, code + half);
+		markup = g_markup_printf_escaped("<span size=\"xx-large\" weight=\"bold\" "
+		    "font_features=\"tnum\">%s</span>", grouped);
+		digits = gtk_label_new(NULL);
+		gtk_label_set_markup(GTK_LABEL(digits), markup);
+		g_free(markup);
+		gtk_label_set_xalign(GTK_LABEL(digits), 0);
+		gtk_box_pack_start(GTK_BOX(lines), digits, FALSE, FALSE, 0);
 	}
 
 	row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, ROW_SPACING);
@@ -459,7 +479,7 @@ paired_row(struct settings_ui *ui, const struct proto_device *device, int connec
 	else
 		status_text = connected ? TEXT_CONNECTED : TEXT_PAIRED;
 
-	row = device_row(device, status_text);
+	row = device_row(device, status_text, NULL);
 	if (action == NULL && failure != NULL)
 		gtk_widget_set_tooltip_text(row, failure->tooltip);
 
@@ -527,10 +547,21 @@ static void
 on_pair_reply(const struct proto_msg *reply, void *data)
 {
 	struct settings_ui	*ui = data;
+	struct device_failure	*failure;
 
-	/* A wrong PIN comes as io_error until the daemon names it. */
-	if (!reply->succeeded && !ui->pair.asked &&
-	    (strcmp(reply->error_code, "pin_required") == 0 || strcmp(reply->error_code, "io_error") == 0)) {
+	/* The code shown was typed wrong on the device. No dialog: the next click shows a new one. */
+	if (!reply->succeeded && ui->pair.typed && strcmp(reply->error_code, "pin_required") == 0) {
+		pair_failed(ui, reply->error_code, reply->error_detail);
+		failure = find_failure(ui, &ui->pair.address);
+		if (failure != NULL) {
+			failure->text = "Wrong code";
+			(void)g_strlcpy(failure->tooltip, "Click the device to try again with a new code.",
+			    sizeof(failure->tooltip));
+		}
+		return;
+	}
+	/* The guessed PIN was refused, or none was sent and the device wants one. */
+	if (!reply->succeeded && !ui->pair.asked && strcmp(reply->error_code, "pin_required") == 0) {
 		set_failure(ui, &ui->pair.address, reply->error_code, reply->error_detail);
 		ui->pair.stage = PAIR_ASKING;
 		(void)g_idle_add(on_ask_pin, ui);
@@ -676,20 +707,23 @@ on_ask_pin(gpointer data)
 
 	(void)g_strlcpy(ui->pair.pin, pin, sizeof(ui->pair.pin));
 	ui->pair.asked = 1;
-	ui->pair.keyboard = 0;
+	ui->pair.typed = 0;
 	start_pair(ui);
 
 	return (G_SOURCE_REMOVE);
 }
 
-/* As BlueZ autopair does: a keyboard gets a random PIN typed on it, the rest 0000. */
+/*
+ * As BlueZ autopair does: a keyboard gets a random PIN typed on it, the rest 0000. A phone or a computer asks
+ * its user for the PIN, so it gets one to show too.
+ */
 static void
 guess_pin(struct pair_request *pair, const char *type)
 {
 
-	pair->keyboard = strcmp(type, "keyboard") == 0;
-	if (pair->keyboard)
-		(void)g_snprintf(pair->pin, sizeof(pair->pin), "%06d", g_random_int_range(0, 1000000));
+	pair->typed = strcmp(type, "keyboard") == 0 || strcmp(type, "phone") == 0 || strcmp(type, "computer") == 0;
+	if (pair->typed)
+		(void)g_snprintf(pair->pin, sizeof(pair->pin), "%06u", (unsigned int)arc4random_uniform(1000000));
 	else
 		(void)g_strlcpy(pair->pin, "0000", sizeof(pair->pin));
 }
@@ -781,7 +815,7 @@ fill_found(struct settings_ui *ui, const struct proto_adapter_state *adapter)
 	const struct device_failure	*failure;
 	const bdaddr_t			*address;
 	const char			*status_text;
-	char				 keyboard_text[64];
+	const char			*code;
 	GtkWidget			*row;
 	int				 found_index, sorted_count;
 
@@ -820,19 +854,21 @@ fill_found(struct settings_ui *ui, const struct proto_adapter_state *adapter)
 		address = &sorted[found_index].device->address;
 		ui->shown[found_index] = *address;
 		failure = find_failure(ui, address);
+		code = NULL;
 		if (ui->pair.stage != PAIR_NONE && memcmp(&ui->pair.address, address, sizeof(*address)) == 0) {
 			status_text = "Pairing…";
-			if (ui->pair.keyboard) {
-				(void)g_snprintf(keyboard_text, sizeof(keyboard_text),
-				    "Type %s on the keyboard, then press Enter", ui->pair.pin);
-				status_text = keyboard_text;
+			if (ui->pair.typed) {
+				status_text = strcmp(sorted[found_index].device->type, "keyboard") == 0 ?
+				    "Type this code on the keyboard, then press Enter" :
+				    "Enter this code on the device when it asks";
+				code = ui->pair.pin;
 			}
 		} else if (failure != NULL)
 			status_text = failure->text;
 		else
 			status_text = NULL;
 
-		row = device_row(sorted[found_index].device, status_text);
+		row = device_row(sorted[found_index].device, status_text, code);
 		if (status_text != NULL && failure != NULL)
 			gtk_widget_set_tooltip_text(row, failure->tooltip);
 		gtk_container_add(GTK_CONTAINER(ui->found_list), row);
@@ -910,8 +946,16 @@ on_scan_reply(const struct proto_msg *reply, void *data)
 	struct settings_ui	*ui = data;
 
 	ui->scan_asked = 0;
-	if (ui->window == NULL)
+	/* The window closed while the start was out; on_window_destroy kept the program for this. */
+	if (ui->held_for_scan) {
+		ui->held_for_scan = 0;
+		g_application_release(g_application_get_default());
+	}
+	if (ui->window == NULL) {
+		if (reply->succeeded)
+			send_scan_stop(ui);
 		return;
+	}
 
 	/* On ok, the state event that follows shows the scan, and continue_pair stops it. */
 	if (!reply->succeeded)
@@ -952,8 +996,16 @@ remember_found(struct settings_ui *ui, const struct proto_found_device *found)
 			entry = &ui->found[found_index];
 
 	if (entry == NULL) {
-		if (ui->found_count == FOUND_MAX)
-			return;
+		/* Full: the oldest goes, and comes back if a later scan still finds it. */
+		if (ui->found_count == FOUND_MAX) {
+			found_index = 0;
+			if (ui->pair.stage != PAIR_NONE &&
+			    memcmp(&ui->found[0].address, &ui->pair.address, sizeof(ui->pair.address)) == 0)
+				found_index = 1;
+			memmove(&ui->found[found_index], &ui->found[found_index + 1],
+			    (size_t)(FOUND_MAX - found_index - 1) * sizeof(ui->found[0]));
+			ui->found_count--;
+		}
 		entry = &ui->found[ui->found_count++];
 		memset(entry, 0, sizeof(*entry));
 		entry->address = found->address;
@@ -1015,7 +1067,6 @@ on_window_destroy(GtkWidget *window, gpointer data)
 {
 	struct settings_ui			*ui = data;
 	const struct proto_adapter_state	*adapter;
-	struct proto_cmd			 cmd;
 
 	(void)window;
 	ui->window = NULL;
@@ -1030,9 +1081,24 @@ on_window_destroy(GtkWidget *window, gpointer data)
 	if (ui->pair.stage == PAIR_STOPPING_SCAN)
 		ui->pair.stage = PAIR_NONE;
 
-	adapter = daemon_link_adapter(ui->link);
-	if (adapter == NULL || (!adapter->scanning && !ui->scan_asked))
+	/* B4.8 refuses a stop while the start waits, so it goes from on_scan_reply. */
+	if (ui->scan_asked) {
+		if (!ui->held_for_scan) {
+			ui->held_for_scan = 1;
+			g_application_hold(g_application_get_default());
+		}
 		return;
+	}
+	adapter = daemon_link_adapter(ui->link);
+	if (adapter != NULL && adapter->scanning)
+		send_scan_stop(ui);
+}
+
+static void
+send_scan_stop(struct settings_ui *ui)
+{
+	struct proto_cmd	 cmd;
+
 	memset(&cmd, 0, sizeof(cmd));
 	(void)g_strlcpy(cmd.name, "scan", sizeof(cmd.name));
 	cmd.has_action = 1;
@@ -1156,8 +1222,11 @@ on_activate(GtkApplication *application, gpointer data)
 
 	if (ui->window == NULL) {
 		build_window(ui, application);
-		ui->link = daemon_link_new(on_state_changed, ui);
-		daemon_link_set_event_handler(ui->link, on_event, ui);
+		/* The link is still there when the window reopens during the wait of on_window_destroy. */
+		if (ui->link == NULL) {
+			ui->link = daemon_link_new(on_state_changed, ui);
+			daemon_link_set_event_handler(ui->link, on_event, ui);
+		}
 		fill(ui);
 		start_scan(ui);
 	}

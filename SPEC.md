@@ -187,6 +187,10 @@ The daemon must perform pairing in exactly this order:
 - **A7.4** A name that sanitises to the empty string must fall back to a
   generated alias derived from the address, for example `bt-112233` from the
   last three octets.
+- **A7.5** Before a name a device reported is stored or sent to a client, the
+  daemon must remove the C1 controls (U+0080 to U+009F) and the bidirectional
+  embeddings, overrides and isolates (U+202A to U+202E, U+2066 to U+2069). A
+  frontend must remove them again before it shows a name.
 
 ## A8. Service control
 
@@ -442,7 +446,7 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 | `powered_off` | The adapter is present but powered off |
 | `busy` | Another operation in flight |
 | `already_paired` | The device already has a block in `hcsecd.conf` or `bthidd.conf` (A6.7) |
-| `pin_required` | Authentication failed with status 0x06, PIN or Key Missing |
+| `pin_required` | Authentication failed with status 0x05, Authentication Failure, or 0x06, PIN or Key Missing |
 | `not_in_pairing_mode` | Authentication failed with status 0x18, Pairing Not Allowed, or an inquiry did not find the device |
 | `hcsecd_unavailable` | `hcsecd` is not running |
 | `hcsecd_config_error` | Pairing could not write or reload the `hcsecd` configuration |

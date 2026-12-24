@@ -9,14 +9,20 @@
 
 #include "btaddr.h"
 #include "device_text.h"
+#include "sanitise.h"
 
 void
 device_label(const struct proto_device *device, char *out, size_t out_size)
 {
 
-	if (device->name[0] != '\0')
+	/* A7.5 again: a name from devices.json or a client's pair did not pass the daemon's scan. */
+	if (device->name[0] != '\0') {
 		(void)strlcpy(out, device->name, out_size);
-	else if (device->alias[0] != '\0')
+		if (btmgr_sanitise_display(out, out, out_size) == 0 && out[0] != '\0')
+			return;
+	}
+
+	if (device->alias[0] != '\0')
 		(void)strlcpy(out, device->alias, out_size);
 	else
 		btmgr_address_format(device->address.b, out, out_size);

@@ -36,6 +36,14 @@ int	btmgr_sanitise_quoted(const char *in, char *out, size_t outlen);
 int	btmgr_sanitise_utf8(const char *in, char *out, size_t outlen);
 
 /*
+ * A7.5. Remove the C1 controls and the bidirectional embeddings, overrides and
+ * isolates, with which a name could show as another device's. Output is never
+ * longer than the input, and out may be in. Returns 0, or -1 with EINVAL or
+ * ENAMETOOLONG.
+ */
+int	btmgr_sanitise_display(const char *in, char *out, size_t outlen);
+
+/*
  * A7.2, A7.4, A2.3. Transliterate name to [A-Za-z0-9._-], collapse runs of
  * '_', trim leading and trailing separators, truncate to BTMGR_ALIAS_MAX. If
  * no letter or digit survives, fall back to "bt-" plus the last three octets.

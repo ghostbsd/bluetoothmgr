@@ -78,6 +78,7 @@
 
 /* The HCI headers have no names for these statuses. */
 #define	HCI_STATUS_PAGE_TIMEOUT		0x04
+#define	HCI_STATUS_AUTH_FAILURE		0x05	/* Authentication Failure */
 #define	HCI_STATUS_KEY_MISSING		0x06	/* PIN or Key Missing */
 #define	HCI_STATUS_COMMAND_DISALLOWED	0x0c
 #define	HCI_STATUS_PAIRING_NOT_ALLOWED	0x18
@@ -801,6 +802,9 @@ on_completion(const struct listen_report *r, void *arg)
 		if (r->status == HCI_STATUS_KEY_MISSING)
 			abandon_pairing(d, "pin_required",
 			    "the device asked for a PIN; try again with one, often 0000 (status 0x06)");
+		else if (r->status == HCI_STATUS_AUTH_FAILURE)
+			abandon_pairing(d, "pin_required",
+			    "the device refused the PIN; try again with another (status 0x05)");
 		else if (r->status == HCI_STATUS_PAIRING_NOT_ALLOWED)
 			abandon_pairing(d, "not_in_pairing_mode",
 			    "put the device in pairing mode and try again (status 0x18)");
@@ -1857,6 +1861,7 @@ remember_seen(struct daemon *d, const struct listen_report *r)
 	/* An Extended Inquiry Result names the device, so B7.3 skips it. */
 	if (r->name[0] != '\0' &&
 	    btmgr_sanitise_utf8(r->name, name, sizeof(name)) == 0 &&
+	    btmgr_sanitise_display(name, name, sizeof(name)) == 0 &&
 	    name[0] != '\0')
 		(void)strlcpy(entry->name, name, sizeof(entry->name));
 
@@ -1972,7 +1977,9 @@ apply_remote_name(struct daemon *d, const struct listen_report *r)
 	d->naming_until = 0;
 
 	resolved = r->status == 0 && r->name[0] != '\0' &&
-	    btmgr_sanitise_utf8(r->name, name, sizeof(name)) == 0;
+	    btmgr_sanitise_utf8(r->name, name, sizeof(name)) == 0 &&
+	    btmgr_sanitise_display(name, name, sizeof(name)) == 0 &&
+	    name[0] != '\0';
 
 	/* Whoever sent it, an answer for the waiting pair's device is its name. */
 	if (d->pair_naming.active &&
@@ -2065,6 +2072,9 @@ finish_scan_start(struct daemon *d, int status)
 		d->scan_number++;
 		d->scan_until = now_mono() + d->scan_duration + SCAN_MARGIN_SEC;
 		d->dirty = 1;
+		/* B4.13: a connect that came while the start waited could not cancel it. */
+		if (connect_running(d))
+			cancel_scan_for_connect(d);
 	}
 
 	/* B4.8. The controller may still accept it; nothing may run unseen. */
@@ -2361,6 +2371,11 @@ handle_line(struct daemon *d, struct client *c, const char *line, size_t len)
 			return;
 		}
 
+		/* B4.13, before B4.2: the scan may still be on, its cancel sent or failed. */
+		if (connect_running(d)) {
+			reply(d, c, proto_error(cmd.id, "busy", "a device is connecting"));
+			return;
+		}
 		/* B4.2 */
 		if (d->scanning) {
 			reply(d, c, proto_ok(cmd.id));
@@ -2368,10 +2383,6 @@ handle_line(struct daemon *d, struct client *c, const char *line, size_t len)
 		}
 		if (d->pair_naming.inquiring) {
 			reply(d, c, proto_error(cmd.id, "busy", "a pairing is looking for its device"));
-			return;
-		}
-		if (connect_running(d)) {
-			reply(d, c, proto_error(cmd.id, "busy", "a device is connecting"));
 			return;
 		}
 
@@ -2645,6 +2656,10 @@ refresh_hci(struct daemon *d)
 	}
 
 	syslog(LOG_INFO, "watching adapter %s", want);
+
+	/* A daemon that died during a scan left the extended mode on, and the controller keeps it. */
+	if (btmgr_set_inquiry_mode(want, BTMGR_INQUIRY_MODE_STANDARD) < 0)
+		syslog(LOG_INFO, "could not set the standard inquiry mode: %m");
 
 	queue_audio_calls(d);
 	call_next_audio(d);
