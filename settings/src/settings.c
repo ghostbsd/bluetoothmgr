@@ -22,6 +22,8 @@
 #define	FOUND_MAX	32
 #define	FOUND_MISSES	3	/* whole scans without an answer before a found device goes */
 #define	SCAN_WHOLE_MS	8000	/* the daemon's scan is 10 s; a shorter one was stopped */
+#define	PAIR_BUSY_MS	1000	/* between two tries of a pair refused with busy */
+#define	PAIR_BUSY_TRIES	10	/* about two page timeouts, then the row says busy */
 #define	SCAN_RETRY_MS	2000
 #define	SCAN_PAUSE_MS	2000	/* the controller hears a device's call only between scans */
 
@@ -69,6 +71,8 @@ struct pair_request {
 	enum pair_stage	 stage;
 	int		 stop_sent;
 	int		 stop_pending;	/* the stop has no reply yet */
+	int		 busy_tries;	/* pairs the daemon refused with busy */
+	guint		 retry_source;	/* the wait before the next one, 0 when none */
 	int		 asked;		/* the PIN is the user's, so no dialog follows */
 	int		 typed;		/* the PIN is typed on the device, so the row shows it */
 	bdaddr_t	 address;
@@ -133,6 +137,7 @@ static void		 on_remove_clicked(GtkButton *button, gpointer data);
 static struct row_device *new_row_device(struct settings_ui *ui, const struct proto_device *device);
 static void		 pair_failed(struct settings_ui *ui, const char *code, const char *detail);
 static void		 on_pair_reply(const struct proto_msg *reply, void *data);
+static gboolean		 on_pair_retry(gpointer data);
 static void		 on_pair_stop_reply(const struct proto_msg *reply, void *data);
 static void		 continue_pair(struct settings_ui *ui);
 static int		 ask_pin(struct settings_ui *ui, const char *label, char *pin, size_t pin_size);
@@ -567,6 +572,17 @@ on_pair_reply(const struct proto_msg *reply, void *data)
 		}
 		return;
 	}
+	/*
+	 * B4.13: a connect is out, this window's, another client's or the daemon's own. It ends within a page
+	 * timeout, so the pair waits for it instead of failing.
+	 */
+	if (!reply->succeeded && strcmp(reply->error_code, "busy") == 0 && ui->pair.busy_tries < PAIR_BUSY_TRIES) {
+		ui->pair.busy_tries++;
+		ui->pair.stage = PAIR_STOPPING_SCAN;
+		ui->pair.stop_sent = 0;
+		ui->pair.retry_source = g_timeout_add(PAIR_BUSY_MS, on_pair_retry, ui);
+		return;
+	}
 	/* The guessed PIN was refused, or none was sent and the device wants one. */
 	if (!reply->succeeded && !ui->pair.asked && strcmp(reply->error_code, "pin_required") == 0) {
 		set_failure(ui, &ui->pair.address, reply->error_code, reply->error_detail);
@@ -581,6 +597,17 @@ on_pair_reply(const struct proto_msg *reply, void *data)
 	ui->pair.stage = PAIR_NONE;
 	schedule_refill(ui);
 	start_scan(ui);
+}
+
+static gboolean
+on_pair_retry(gpointer data)
+{
+	struct settings_ui	*ui = data;
+
+	ui->pair.retry_source = 0;
+	continue_pair(ui);
+
+	return (G_SOURCE_REMOVE);
 }
 
 static void
@@ -607,7 +634,8 @@ continue_pair(struct settings_ui *ui)
 	struct proto_cmd			 cmd;
 
 	/* B4.9: the daemon refuses a pair until the stop has its answer, whatever the state shows. */
-	if (ui->pair.stage != PAIR_STOPPING_SCAN || ui->scan_asked || ui->pair.stop_pending)
+	if (ui->pair.stage != PAIR_STOPPING_SCAN || ui->scan_asked || ui->pair.stop_pending ||
+	    ui->pair.retry_source != 0)
 		return;
 	adapter = daemon_link_adapter(ui->link);
 	if (adapter == NULL)
@@ -1130,6 +1158,10 @@ on_window_destroy(GtkWidget *window, gpointer data)
 	if (ui->refill_source != 0) {
 		g_source_remove(ui->refill_source);
 		ui->refill_source = 0;
+	}
+	if (ui->pair.retry_source != 0) {
+		g_source_remove(ui->pair.retry_source);
+		ui->pair.retry_source = 0;
 	}
 	if (ui->pair.stage == PAIR_STOPPING_SCAN)
 		ui->pair.stage = PAIR_NONE;

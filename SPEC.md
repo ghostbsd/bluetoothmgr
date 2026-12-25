@@ -361,7 +361,7 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
   `Create_Connection` until the scan has stopped. A scan whose start still
   awaits its status must be cancelled once status 0 is seen. If the scan cannot
   be stopped, the `connect` must fail with `io_error`. A `pair` must be refused
-  with `busy` while a `connect` is out. A `scan` start must be
+  with `busy` while a `connect` or a D1.10 call is out. A `scan` start must be
   refused with `busy` while a `connect` or a D1.10 call is out, even while the
   scan it waits for is still running.
 
@@ -481,11 +481,13 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 - **B7.2** When the daemon's own scan ends with an `Inquiry_Complete` carrying
   a non-zero status, the daemon must send `scan_failed` with a `detail` naming
   the status. `scanning` must become false either way.
-- **B7.3** A device whose inquiry result carries its name, in an Extended
-  Inquiry Result, gets `name` in its first `device_found`, and no request.
+- **B7.3** A device whose name the daemon already has, from an Extended
+  Inquiry Result or from an earlier scan, gets `name` in its first
+  `device_found`, and the daemon must not send it a `Remote_Name_Request`.
   After a scan ends, the daemon must send `Remote_Name_Request` for each
   other device the scan found, one at a time. When a name arrives, it must
-  send `device_found` again for that address, carrying `name`, sanitised per B1.4.
+  send `device_found` again for that address, carrying `name`, sanitised per
+  B1.4 and A7.5.
   When a request fails or times out, the daemon must ask that device again,
   after the other devices have had their turn, up to three requests per device
   for that scan.

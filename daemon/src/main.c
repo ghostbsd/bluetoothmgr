@@ -124,7 +124,7 @@ static int	tag_audio_log;		/* the output pipe of a virtual_oss */
 struct seen_device {
 	uint8_t		address[BTMGR_ADDRESS_LEN];
 	uint8_t		device_class[NG_HCI_CLASS_SIZE];
-	char		name[BTMGR_NAME_SIZE];	/* empty until B7.3 resolves it */
+	char		name[BTMGR_NAME_SIZE];	/* empty until the inquiry result or B7.3 gives it */
 	int		name_tries;	/* name requests sent so far */
 	int		found_in_scan;	/* the scan_number that found it last, 0 for none */
 	uint8_t		page_scan_rep_mode;
@@ -1023,12 +1023,6 @@ do_pair(struct daemon *d, struct client *c, const struct proto_cmd *cmd)
 		reply(d, c, proto_error(cmd->id, "busy", "a scan is running; stop it first"));
 		return;
 	}
-	/* The controller pages one device at a time, and step 5 is a page. */
-	if (inflight_has_kind(&d->pending, INFLIGHT_CONNECT)) {
-		reply(d, c, proto_error(cmd->id, "busy", "a device is connecting; try again when it has"));
-		return;
-	}
-
 	memset(&d->pair_naming, 0, sizeof(d->pair_naming));
 	d->pair_naming.active = 1;
 	d->pair_naming.client = c;
@@ -2357,6 +2351,14 @@ handle_line(struct daemon *d, struct client *c, const char *line, size_t len)
 	}
 
 	if (strcmp(cmd.name, "pair") == 0) {
+		/*
+		 * B4.13, before end_audio_calls(): that forgets a D1.10 call the controller is still paging,
+		 * and step 5 of A6 would page beside it.
+		 */
+		if (connect_running(d)) {
+			reply(d, c, proto_error(cmd.id, "busy", "a device is connecting; try again when it has"));
+			return;
+		}
 		end_audio_calls(d);
 		do_pair(d, c, &cmd);
 		return;

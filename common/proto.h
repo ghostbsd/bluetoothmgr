@@ -144,7 +144,7 @@ struct proto_found_device {
 	bdaddr_t	address;
 	uint8_t		device_class[NG_HCI_CLASS_SIZE];
 	char		type[BTMGR_TYPE_NAME_MAX];
-	char		name[BTMGR_NAME_SIZE];	/* empty until B7.3 resolves it */
+	char		name[BTMGR_NAME_SIZE];	/* empty until the inquiry result or B7.3 gives it */
 };
 
 #define	BTMGR_AUDIO_DEVICE_MAX	64
