@@ -570,6 +570,17 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
   time and each once, until one answers or a client sends `connect` or `pair`.
 - **D1.11** When the daemon shuts down, it must stop every `virtual_oss` it
   started, and must exit only once each of them has exited.
+- **D1.12** On `disconnect` of an audio device whose `virtual_oss` is running,
+  the daemon must stop that `virtual_oss` first, so the device receives the
+  close of the audio stream. Once it has exited, the daemon must wait 4
+  seconds, then send `Disconnect` with reason 0x13 if the link is still up. It
+  must not start another `virtual_oss` for that link meanwhile. The reply to
+  `disconnect` follows `Disconnection_Complete`, as for any device.
+- **D1.13** When a `connect` or a D1.10 call opens the link to an audio
+  device, the daemon must send `Authentication_Requested` for it, and must not
+  start its `virtual_oss` before `Authentication_Complete` with status 0. On
+  another status, or none within 10 seconds, it must drop the link, and the
+  `connect` must fail with `io_error`.
 
 ## D2. Desktop
 

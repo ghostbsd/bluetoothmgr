@@ -112,6 +112,15 @@
 #define	AUDIO_EXIT_WAIT_MS	5000
 #define	AUDIO_EXIT_POLL_MS	100
 
+/*
+ * D1.12. The device must take the stream's close before the link goes. Android leaves the link 4 s after the
+ * last channel closes. The kernel's own idle disconnect covers only the links this side opened.
+ */
+#define	HANG_UP_WAIT_SEC	4
+
+/* D1.13. hcsecd answers with the stored key at once, so this is only for a device that says nothing. */
+#define	LINK_CHECK_SEC		10
+
 /* kqueue returns the pointer we registered, so an address names a source. */
 static int	tag_listen_sock;	/* the IPC listening socket */
 static int	tag_hci;		/* the passive HCI event socket */
@@ -160,6 +169,14 @@ struct parked_pairing {
 	const char		*type;
 };
 
+/* D1.13: a link to an audio device this side opened, until its authentication is done. */
+struct link_check {
+	time_t		 until;		/* 0 once it failed; the entry then waits for the link to go */
+	bdaddr_t	 address;
+	uint16_t	 handle;
+	int		 used;
+};
+
 struct daemon {
 	int		 kq;
 	int		 lfd;		/* IPC listening socket */
@@ -204,12 +221,13 @@ struct daemon {
 	int		 call_next;
 	time_t		 call_until;		/* 0 when no call is out */
 	time_t		 naming_until;		/* 0 when no name request is out */
+	struct audio_table	audio;		/* here, before the byte arrays, as it holds a time_t */
+	struct link_check	link_checks[AUDIO_MAX];
 	uint8_t		 naming_address[BTMGR_ADDRESS_LEN];
 	uint8_t		 call_queue[BTMGR_MAX_DEVICES][BTMGR_ADDRESS_LEN];
 	bdaddr_t	 held_pages[HELD_PAGES_MAX];	/* B4.13: connects waiting for the scan to stop */
 	int		 held_page_count;
 	int		 devd;
-	struct audio_table	audio;
 	volatile int	 quit;
 };
 
@@ -292,6 +310,11 @@ static void	announce_audio(struct daemon *d, struct audio_stream *stream);
 static void	replay_audio(struct daemon *d, struct client *c);
 static void	sync_audio(struct daemon *d);
 static void	start_audio(struct daemon *d, const bdaddr_t *address, const char *alias);
+static void	hang_up_link(struct daemon *d, const bdaddr_t *address);
+static void	start_link_check(struct daemon *d, const bdaddr_t *address, uint16_t handle);
+static struct link_check *find_link_check(struct daemon *d, uint16_t handle);
+static int	link_check_waits(const struct daemon *d, const bdaddr_t *address);
+static void	fail_link_check(struct daemon *d, struct link_check *check, const char *detail);
 static void	finish_audio(struct daemon *d, pid_t pid, int status);
 static void	stop_all_audio(struct daemon *d);
 static void	queue_audio_calls(struct daemon *d);
@@ -441,8 +464,24 @@ on_devd(enum devd_event event, int unit, const char *cdev, void *arg)
 static void
 tick(struct daemon *d, time_t now)
 {
+	struct audio_stream	*stream;
+	int			 stream_index;
 
 	inflight_expire(&d->pending, now, on_expired, d);
+
+	/* D1.12: the stream was closed HANG_UP_WAIT_SEC ago, so the link goes now. */
+	for (stream_index = 0; stream_index < AUDIO_MAX; stream_index++) {
+		stream = &d->audio.streams[stream_index];
+		if (stream->used && stream->hang_up_at != 0 && now >= stream->hang_up_at) {
+			stream->hang_up_at = 0;
+			hang_up_link(d, &stream->address);
+		}
+	}
+
+	for (stream_index = 0; stream_index < AUDIO_MAX; stream_index++)
+		if (d->link_checks[stream_index].used && d->link_checks[stream_index].until != 0 &&
+		    now >= d->link_checks[stream_index].until)
+			fail_link_check(d, &d->link_checks[stream_index], "the device did not answer the key check");
 
 	if (d->pairing.state.active && now >= d->pairing.deadline)
 		abandon_pairing(d, "timeout", "no link key arrived");
@@ -520,8 +559,18 @@ static time_t
 next_deadline(const struct daemon *d)
 {
 	time_t	earliest, candidate;
+	int	stream_index;
 
 	earliest = inflight_next_deadline(&d->pending);
+
+	for (stream_index = 0; stream_index < AUDIO_MAX; stream_index++) {
+		candidate = d->audio.streams[stream_index].used ? d->audio.streams[stream_index].hang_up_at : 0;
+		if (candidate != 0 && (earliest == 0 || candidate < earliest))
+			earliest = candidate;
+		candidate = d->link_checks[stream_index].used ? d->link_checks[stream_index].until : 0;
+		if (candidate != 0 && (earliest == 0 || candidate < earliest))
+			earliest = candidate;
+	}
 
 	candidate = d->pairing.state.active ? d->pairing.deadline : 0;
 	if (candidate != 0 && (earliest == 0 || candidate < earliest))
@@ -782,9 +831,10 @@ abandon_pairing(struct daemon *d, const char *code, const char *why)
 static void
 on_completion(const struct listen_report *r, void *arg)
 {
-	struct daemon	*d = arg;
-	struct inflight	*f;
-	char		 detail[64];
+	struct daemon		*d = arg;
+	struct inflight		*f;
+	struct link_check	*check;
+	char			 detail[64];
 
 	if (r->status != 0)
 		(void)snprintf(detail, sizeof(detail),
@@ -802,6 +852,19 @@ on_completion(const struct listen_report *r, void *arg)
 	}
 
 	if (r->kind == LISTEN_AUTHENTICATION_COMPLETE) {
+		/* D1.13. sync_audio() starts the audio once the entry is gone. */
+		check = find_link_check(d, r->handle);
+		if (check != NULL && check->until != 0) {
+			if (r->status != 0)
+				fail_link_check(d, check, detail);
+			else {
+				syslog(LOG_INFO, "key check passed, handle %u", r->handle);
+				memset(check, 0, sizeof(*check));
+				d->dirty = 1;
+			}
+			return;
+		}
+
 		/*
 		 * Success means the key is on its way, so there is nothing to
 		 * do. Failure means it never will be, usually a refused or
@@ -934,6 +997,18 @@ on_completion(const struct listen_report *r, void *arg)
 				syslog(LOG_INFO, "authentication requested, "
 				    "handle %u", r->handle);
 		}
+	}
+
+	/* D1.13. Before the two blocks below, which forget that this side called. */
+	if (r->kind == LISTEN_CONNECTION_COMPLETE && r->status == 0 &&
+	    (call_is_out(d, &r->address) || inflight_has(&d->pending, INFLIGHT_CONNECT, &r->address)) &&
+	    d->store != NULL && audio_type(store_type(d->store, (const uint8_t *)&r->address)))
+		start_link_check(d, &r->address, r->handle);
+
+	if (r->kind == LISTEN_DISCONNECTION_COMPLETE && r->status == 0) {
+		check = find_link_check(d, r->handle);
+		if (check != NULL)
+			memset(check, 0, sizeof(*check));
 	}
 
 	/* D1.10: the call that is out has ended. A page to the next device would starve the audio of one that answered. */
@@ -1504,6 +1579,8 @@ sync_audio(struct daemon *d)
 			continue;
 		if (!audio_type(store_type(d->store, (const uint8_t *)address)))
 			continue;
+		if (link_check_waits(d, address))
+			continue;
 		alias = store_alias(d->store, (const uint8_t *)address);
 		if (alias != NULL)
 			start_audio(d, address, alias);
@@ -1555,9 +1632,110 @@ start_audio(struct daemon *d, const bdaddr_t *address, const char *alias)
 	strlcpy(stream->alias, alias, sizeof(stream->alias));
 	stream->pid = pid;
 	stream->stopping = 0;
+	stream->hang_up = 0;
+	stream->hang_up_at = 0;
 	stream->log_fd = log_fd;
 	stream->log_length = 0;
 	syslog(LOG_INFO, "started virtual_oss for %s, pid %d", alias, (int)pid);
+}
+
+/*
+ * D1.13: ask for the authentication of a link this side opened. A device that calls in asks for it itself.
+ * hcsecd answers with the stored key, and on_completion() gets the result.
+ */
+static void
+start_link_check(struct daemon *d, const bdaddr_t *address, uint16_t handle)
+{
+	struct link_check	*check;
+	int			 check_index;
+
+	for (check_index = 0; check_index < AUDIO_MAX; check_index++)
+		if (!d->link_checks[check_index].used)
+			break;
+	if (check_index == AUDIO_MAX) {
+		syslog(LOG_WARNING, "no room for a key check, handle %u", handle);
+		return;
+	}
+
+	if (btmgr_authenticate_start(d->last.adapter.node, handle) < 0) {
+		syslog(LOG_WARNING, "could not request the key check: %m");
+		return;
+	}
+
+	check = &d->link_checks[check_index];
+	check->used = 1;
+	bdaddr_copy(&check->address, address);
+	check->handle = handle;
+	check->until = now_mono() + LINK_CHECK_SEC;
+	syslog(LOG_INFO, "key check requested, handle %u", handle);
+}
+
+static struct link_check *
+find_link_check(struct daemon *d, uint16_t handle)
+{
+	int	check_index;
+
+	for (check_index = 0; check_index < AUDIO_MAX; check_index++)
+		if (d->link_checks[check_index].used && d->link_checks[check_index].handle == handle)
+			return (&d->link_checks[check_index]);
+
+	return (NULL);
+}
+
+static int
+link_check_waits(const struct daemon *d, const bdaddr_t *address)
+{
+	int	check_index;
+
+	for (check_index = 0; check_index < AUDIO_MAX; check_index++)
+		if (d->link_checks[check_index].used && bdaddr_same(&d->link_checks[check_index].address, address))
+			return (1);
+
+	return (0);
+}
+
+/* The entry stays until the link has gone, so no audio starts on it meanwhile. */
+static void
+fail_link_check(struct daemon *d, struct link_check *check, const char *detail)
+{
+	struct inflight	*waiting;
+
+	syslog(LOG_WARNING, "key check failed, handle %u: %s", check->handle, detail);
+	check->until = 0;
+	if (btmgr_disconnect_start(d->last.adapter.node, check->handle, BTMGR_REASON_USER) < 0)
+		syslog(LOG_WARNING, "could not send the disconnect: %m");
+
+	while ((waiting = inflight_take(&d->pending, INFLIGHT_AUDIO, &check->address)) != NULL)
+		if (client_alive(d, waiting->client))
+			reply(d, waiting->client, proto_error(waiting->id, "io_error", detail));
+}
+
+/*
+ * D1.12: the virtual_oss of a device a client disconnects exited HANG_UP_WAIT_SEC ago, so the Disconnect goes
+ * out. A link that dropped by itself meanwhile has answered the client through on_completion() already.
+ */
+static void
+hang_up_link(struct daemon *d, const bdaddr_t *address)
+{
+	struct inflight	*f;
+	uint16_t	 handle;
+	int		 conn_index, saved;
+
+	for (conn_index = 0; conn_index < d->last.nconns; conn_index++)
+		if (bdaddr_same(&d->last.conns[conn_index].bdaddr, address))
+			break;
+	if (conn_index == d->last.nconns || !d->last.powered)
+		return;
+
+	handle = d->last.conns[conn_index].handle;
+	if (btmgr_disconnect_start(d->last.adapter.node, handle, BTMGR_REASON_USER) == 0)
+		return;
+
+	saved = errno;
+	syslog(LOG_WARNING, "could not send the disconnect: %m");
+	while ((f = inflight_take_handle(&d->pending, INFLIGHT_DISCONNECT, handle)) != NULL)
+		if (client_alive(d, f->client))
+			reply(d, f->client, proto_error(f->id, "io_error", strerror(saved)));
 }
 
 static void
@@ -1574,7 +1752,17 @@ finish_audio(struct daemon *d, pid_t pid, int status)
 		stream->announced = 0;
 	}
 
-	if (stream->stopping) {
+	if (stream->stopping && stream->hang_up) {
+		/*
+		 * D1.12. The entry is kept until the link goes, so sync_audio() starts no other on a link
+		 * about to drop; it forgets the entry then, with whatever still waits in it.
+		 */
+		syslog(LOG_INFO, "virtual_oss for %s stopped; the link goes in %d s", stream->alias,
+		    HANG_UP_WAIT_SEC);
+		stream->pid = 0;
+		stream->stopping = 0;
+		stream->hang_up_at = now_mono() + HANG_UP_WAIT_SEC;
+	} else if (stream->stopping) {
 		syslog(LOG_INFO, "virtual_oss for %s stopped", stream->alias);
 		audio_forget(stream);
 	} else {
@@ -2405,8 +2593,9 @@ handle_line(struct daemon *d, struct client *c, const char *line, size_t len)
 	}
 
 	if (strcmp(cmd.name, "disconnect") == 0) {
-		uint16_t	handle = 0;
-		int		i, found = 0;
+		struct audio_stream	*stream;
+		uint16_t		 handle = 0;
+		int			 i, found = 0;
 
 		if (!cmd.has_address) {
 			reply(d, c, proto_error(cmd.id, "bad_address",
@@ -2434,6 +2623,23 @@ handle_line(struct daemon *d, struct client *c, const char *line, size_t len)
 			return;
 		}
 
+		syslog(LOG_INFO, "disconnect requested by uid %d",
+		    (int)c->uid);
+
+		/*
+		 * D1.12: virtual_oss closes the stream as it exits, which the device must hear before the
+		 * link goes. finish_audio() and then the tick send the Disconnect.
+		 */
+		stream = audio_find(&d->audio, &cmd.address);
+		if (stream != NULL && stream->pid != 0) {
+			if (!stream->stopping) {
+				syslog(LOG_INFO, "stopping virtual_oss for %s", stream->alias);
+				audio_stop(stream);
+			}
+			stream->hang_up = 1;
+			return;
+		}
+
 		if (btmgr_disconnect_start(d->last.adapter.node, handle,
 		    BTMGR_REASON_USER) < 0) {
 			(void)inflight_take_handle(&d->pending,
@@ -2442,9 +2648,6 @@ handle_line(struct daemon *d, struct client *c, const char *line, size_t len)
 			    strerror(errno)));
 			return;
 		}
-
-		syslog(LOG_INFO, "disconnect requested by uid %d",
-		    (int)c->uid);
 		return;
 	}
 
@@ -2727,6 +2930,7 @@ refresh_hci(struct daemon *d)
 	d->scan_until = 0;
 	/* A powered off or new adapter starts in the standard mode. */
 	d->scan_extended = 0;
+	memset(d->link_checks, 0, sizeof(d->link_checks));
 	d->naming_until = 0;
 	d->call_count = 0;
 	d->call_next = 0;

@@ -261,8 +261,9 @@ listen_drain(int fd, void (*cb)(const struct listen_report *, void *),
 			rep.status = ep->status;
 			rep.handle = le16toh(ep->con_handle);
 
-			syslog(LOG_DEBUG, "disconnection complete, status %u",
-			    ep->status);
+			/* The reason says who ended it: 0x13 the device, 0x16 this side, 0x08 a lost link. */
+			syslog(LOG_DEBUG, "disconnection complete, status %u, reason 0x%02x",
+			    ep->status, ep->reason);
 
 			if (cb != NULL)
 				cb(&rep, arg);
