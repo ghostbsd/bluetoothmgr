@@ -121,6 +121,9 @@
 /* D1.13. hcsecd answers with the stored key at once, so this is only for a device that says nothing. */
 #define	LINK_CHECK_SEC		10
 
+/* One for each link there can be, so there is always room. */
+#define	LINK_CHECKS_MAX		BTMGR_MAX_CONNS
+
 /* kqueue returns the pointer we registered, so an address names a source. */
 static int	tag_listen_sock;	/* the IPC listening socket */
 static int	tag_hci;		/* the passive HCI event socket */
@@ -171,10 +174,11 @@ struct parked_pairing {
 
 /* D1.13: a link to an audio device this side opened, until its authentication is done. */
 struct link_check {
-	time_t		 until;		/* 0 once it failed; the entry then waits for the link to go */
+	time_t		 until;		/* the deadline, and once it failed, when to hang up again */
 	bdaddr_t	 address;
 	uint16_t	 handle;
 	int		 used;
+	int		 failed;	/* the entry now waits for the link to go */
 };
 
 struct daemon {
@@ -222,11 +226,13 @@ struct daemon {
 	time_t		 call_until;		/* 0 when no call is out */
 	time_t		 naming_until;		/* 0 when no name request is out */
 	struct audio_table	audio;		/* here, before the byte arrays, as it holds a time_t */
-	struct link_check	link_checks[AUDIO_MAX];
+	struct link_check	link_checks[LINK_CHECKS_MAX];
 	uint8_t		 naming_address[BTMGR_ADDRESS_LEN];
 	uint8_t		 call_queue[BTMGR_MAX_DEVICES][BTMGR_ADDRESS_LEN];
 	bdaddr_t	 held_pages[HELD_PAGES_MAX];	/* B4.13: connects waiting for the scan to stop */
 	int		 held_page_count;
+	bdaddr_t	 sent_pages[HELD_PAGES_MAX];	/* D1.13: sent, with no Connection_Complete yet */
+	int		 sent_page_count;
 	int		 devd;
 	volatile int	 quit;
 };
@@ -296,6 +302,8 @@ static int	cancel_scan_for_connect(struct daemon *d, int unsure);
 static int	page_start(struct daemon *d, const bdaddr_t *address);
 static void	fail_page(struct daemon *d, const bdaddr_t *address, const char *code, const char *detail);
 static void	release_held_pages(struct daemon *d, const char *code, const char *detail);
+static int	send_page(struct daemon *d, const bdaddr_t *address);
+static int	take_sent_page(struct daemon *d, const bdaddr_t *address);
 static void	remember_scan(struct daemon *d, int inquiry_scan,
 		    int page_scan);
 static void	open_devd(struct daemon *d);
@@ -314,7 +322,9 @@ static void	hang_up_link(struct daemon *d, const bdaddr_t *address);
 static void	start_link_check(struct daemon *d, const bdaddr_t *address, uint16_t handle);
 static struct link_check *find_link_check(struct daemon *d, uint16_t handle);
 static int	link_check_waits(const struct daemon *d, const bdaddr_t *address);
+static void	expire_link_check(struct daemon *d, struct link_check *check);
 static void	fail_link_check(struct daemon *d, struct link_check *check, const char *detail);
+static void	fail_waiting_audio(struct daemon *d, const bdaddr_t *address, const char *detail);
 static void	finish_audio(struct daemon *d, pid_t pid, int status);
 static void	stop_all_audio(struct daemon *d);
 static void	queue_audio_calls(struct daemon *d);
@@ -465,7 +475,7 @@ static void
 tick(struct daemon *d, time_t now)
 {
 	struct audio_stream	*stream;
-	int			 stream_index;
+	int			 stream_index, check_index;
 
 	inflight_expire(&d->pending, now, on_expired, d);
 
@@ -473,15 +483,15 @@ tick(struct daemon *d, time_t now)
 	for (stream_index = 0; stream_index < AUDIO_MAX; stream_index++) {
 		stream = &d->audio.streams[stream_index];
 		if (stream->used && stream->hang_up_at != 0 && now >= stream->hang_up_at) {
-			stream->hang_up_at = 0;
+			/* Again later if this one fails. sync_audio() forgets the entry once the link is gone. */
+			stream->hang_up_at = now + HANG_UP_WAIT_SEC;
 			hang_up_link(d, &stream->address);
 		}
 	}
 
-	for (stream_index = 0; stream_index < AUDIO_MAX; stream_index++)
-		if (d->link_checks[stream_index].used && d->link_checks[stream_index].until != 0 &&
-		    now >= d->link_checks[stream_index].until)
-			fail_link_check(d, &d->link_checks[stream_index], "the device did not answer the key check");
+	for (check_index = 0; check_index < LINK_CHECKS_MAX; check_index++)
+		if (d->link_checks[check_index].used && now >= d->link_checks[check_index].until)
+			expire_link_check(d, &d->link_checks[check_index]);
 
 	if (d->pairing.state.active && now >= d->pairing.deadline)
 		abandon_pairing(d, "timeout", "no link key arrived");
@@ -559,7 +569,7 @@ static time_t
 next_deadline(const struct daemon *d)
 {
 	time_t	earliest, candidate;
-	int	stream_index;
+	int	stream_index, check_index;
 
 	earliest = inflight_next_deadline(&d->pending);
 
@@ -567,7 +577,10 @@ next_deadline(const struct daemon *d)
 		candidate = d->audio.streams[stream_index].used ? d->audio.streams[stream_index].hang_up_at : 0;
 		if (candidate != 0 && (earliest == 0 || candidate < earliest))
 			earliest = candidate;
-		candidate = d->link_checks[stream_index].used ? d->link_checks[stream_index].until : 0;
+	}
+
+	for (check_index = 0; check_index < LINK_CHECKS_MAX; check_index++) {
+		candidate = d->link_checks[check_index].used ? d->link_checks[check_index].until : 0;
 		if (candidate != 0 && (earliest == 0 || candidate < earliest))
 			earliest = candidate;
 	}
@@ -854,7 +867,9 @@ on_completion(const struct listen_report *r, void *arg)
 	if (r->kind == LISTEN_AUTHENTICATION_COMPLETE) {
 		/* D1.13. sync_audio() starts the audio once the entry is gone. */
 		check = find_link_check(d, r->handle);
-		if (check != NULL && check->until != 0) {
+		if (check != NULL) {
+			if (check->failed)
+				return;
 			if (r->status != 0)
 				fail_link_check(d, check, detail);
 			else {
@@ -999,16 +1014,18 @@ on_completion(const struct listen_report *r, void *arg)
 		}
 	}
 
-	/* D1.13. Before the two blocks below, which forget that this side called. */
-	if (r->kind == LISTEN_CONNECTION_COMPLETE && r->status == 0 &&
-	    (call_is_out(d, &r->address) || inflight_has(&d->pending, INFLIGHT_CONNECT, &r->address)) &&
+	/* D1.13. From the pages sent, as the client or the D1.10 call that asked can be gone by now. */
+	if (r->kind == LISTEN_CONNECTION_COMPLETE && take_sent_page(d, &r->address) && r->status == 0 &&
 	    d->store != NULL && audio_type(store_type(d->store, (const uint8_t *)&r->address)))
 		start_link_check(d, &r->address, r->handle);
 
 	if (r->kind == LISTEN_DISCONNECTION_COMPLETE && r->status == 0) {
 		check = find_link_check(d, r->handle);
-		if (check != NULL)
+		if (check != NULL) {
+			if (!check->failed)
+				fail_waiting_audio(d, &check->address, "the link was lost during the key check");
 			memset(check, 0, sizeof(*check));
+		}
 	}
 
 	/* D1.10: the call that is out has ended. A page to the next device would starve the audio of one that answered. */
@@ -1649,24 +1666,29 @@ start_link_check(struct daemon *d, const bdaddr_t *address, uint16_t handle)
 	struct link_check	*check;
 	int			 check_index;
 
-	for (check_index = 0; check_index < AUDIO_MAX; check_index++)
+	/* One with this handle is left from a link that is gone. */
+	check = find_link_check(d, handle);
+	for (check_index = 0; check == NULL && check_index < LINK_CHECKS_MAX; check_index++)
 		if (!d->link_checks[check_index].used)
-			break;
-	if (check_index == AUDIO_MAX) {
-		syslog(LOG_WARNING, "no room for a key check, handle %u", handle);
+			check = &d->link_checks[check_index];
+	if (check == NULL) {
+		syslog(LOG_ERR, "no room for a key check, handle %u; hanging up", handle);
+		(void)btmgr_disconnect_start(d->last.adapter.node, handle, BTMGR_REASON_USER);
 		return;
 	}
 
-	if (btmgr_authenticate_start(d->last.adapter.node, handle) < 0) {
-		syslog(LOG_WARNING, "could not request the key check: %m");
-		return;
-	}
-
-	check = &d->link_checks[check_index];
+	memset(check, 0, sizeof(*check));
 	check->used = 1;
 	bdaddr_copy(&check->address, address);
 	check->handle = handle;
 	check->until = now_mono() + LINK_CHECK_SEC;
+
+	if (btmgr_authenticate_start(d->last.adapter.node, handle) < 0) {
+		/* Expired at once, so the tick fails it, after on_completion() has parked the connect for the audio. */
+		syslog(LOG_WARNING, "could not request the key check: %m");
+		check->until = now_mono();
+		return;
+	}
 	syslog(LOG_INFO, "key check requested, handle %u", handle);
 }
 
@@ -1675,7 +1697,7 @@ find_link_check(struct daemon *d, uint16_t handle)
 {
 	int	check_index;
 
-	for (check_index = 0; check_index < AUDIO_MAX; check_index++)
+	for (check_index = 0; check_index < LINK_CHECKS_MAX; check_index++)
 		if (d->link_checks[check_index].used && d->link_checks[check_index].handle == handle)
 			return (&d->link_checks[check_index]);
 
@@ -1687,25 +1709,59 @@ link_check_waits(const struct daemon *d, const bdaddr_t *address)
 {
 	int	check_index;
 
-	for (check_index = 0; check_index < AUDIO_MAX; check_index++)
+	for (check_index = 0; check_index < LINK_CHECKS_MAX; check_index++)
 		if (d->link_checks[check_index].used && bdaddr_same(&d->link_checks[check_index].address, address))
 			return (1);
 
 	return (0);
 }
 
+/*
+ * The check got no answer, or the link of one that failed is still up. Looked up again before a second hang-up,
+ * as the controller can give the handle of a link that is gone to a new one.
+ */
+static void
+expire_link_check(struct daemon *d, struct link_check *check)
+{
+	int	conn_index;
+
+	if (!check->failed) {
+		fail_link_check(d, check, "the key check got no answer");
+		return;
+	}
+
+	for (conn_index = 0; conn_index < d->last.nconns; conn_index++)
+		if (d->last.conns[conn_index].handle == check->handle &&
+		    bdaddr_same(&d->last.conns[conn_index].bdaddr, &check->address))
+			break;
+	if (conn_index == d->last.nconns) {
+		memset(check, 0, sizeof(*check));
+		return;
+	}
+	fail_link_check(d, check, "the link is still up");
+}
+
 /* The entry stays until the link has gone, so no audio starts on it meanwhile. */
 static void
 fail_link_check(struct daemon *d, struct link_check *check, const char *detail)
 {
-	struct inflight	*waiting;
 
 	syslog(LOG_WARNING, "key check failed, handle %u: %s", check->handle, detail);
-	check->until = 0;
+	check->failed = 1;
+	check->until = now_mono() + LINK_CHECK_SEC;
 	if (btmgr_disconnect_start(d->last.adapter.node, check->handle, BTMGR_REASON_USER) < 0)
 		syslog(LOG_WARNING, "could not send the disconnect: %m");
 
-	while ((waiting = inflight_take(&d->pending, INFLIGHT_AUDIO, &check->address)) != NULL)
+	fail_waiting_audio(d, &check->address, detail);
+}
+
+/* D1.13: the connects to a device whose key check did not pass. */
+static void
+fail_waiting_audio(struct daemon *d, const bdaddr_t *address, const char *detail)
+{
+	struct inflight	*waiting;
+
+	while ((waiting = inflight_take(&d->pending, INFLIGHT_AUDIO, address)) != NULL)
 		if (client_alive(d, waiting->client))
 			reply(d, waiting->client, proto_error(waiting->id, "io_error", detail));
 }
@@ -2395,7 +2451,7 @@ page_start(struct daemon *d, const bdaddr_t *address)
 	int	i;
 
 	if (!d->scanning && d->scan_status_until == 0)
-		return (btmgr_connect_start(d->last.adapter.node, address));
+		return (send_page(d, address));
 
 	/* A start that still waits for its status is cancelled by finish_scan_start(). */
 	if (cancel_scan_for_connect(d, 0) < 0)
@@ -2452,9 +2508,45 @@ release_held_pages(struct daemon *d, const char *code, const char *detail)
 
 		if (code != NULL)
 			fail_page(d, &held[i], code, detail);
-		else if (btmgr_connect_start(d->last.adapter.node, &held[i]) < 0)
+		else if (send_page(d, &held[i]) < 0)
 			fail_page(d, &held[i], "io_error", strerror(errno));
 	}
+}
+
+/* Sends Create_Connection, and notes it for the key check of D1.13. 0, or -1 with errno. */
+static int
+send_page(struct daemon *d, const bdaddr_t *address)
+{
+
+	if (btmgr_connect_start(d->last.adapter.node, address) < 0)
+		return (-1);
+
+	(void)take_sent_page(d, address);
+	/* Full only when the controller left some unanswered; the oldest goes. */
+	if (d->sent_page_count == HELD_PAGES_MAX) {
+		d->sent_page_count--;
+		memmove(&d->sent_pages[0], &d->sent_pages[1], (size_t)d->sent_page_count * sizeof(d->sent_pages[0]));
+	}
+	d->sent_pages[d->sent_page_count++] = *address;
+
+	return (0);
+}
+
+/* 1 when this side called the device, and forgets the call. */
+static int
+take_sent_page(struct daemon *d, const bdaddr_t *address)
+{
+	int	page_index;
+
+	for (page_index = 0; page_index < d->sent_page_count; page_index++)
+		if (bdaddr_same(&d->sent_pages[page_index], address)) {
+			d->sent_page_count--;
+			memmove(&d->sent_pages[page_index], &d->sent_pages[page_index + 1],
+			    (size_t)(d->sent_page_count - page_index) * sizeof(d->sent_pages[0]));
+			return (1);
+		}
+
+	return (0);
 }
 
 static void
@@ -2631,8 +2723,9 @@ handle_line(struct daemon *d, struct client *c, const char *line, size_t len)
 		 * link goes. finish_audio() and then the tick send the Disconnect.
 		 */
 		stream = audio_find(&d->audio, &cmd.address);
-		if (stream != NULL && stream->pid != 0) {
-			if (!stream->stopping) {
+		/* A second disconnect during the wait joins it, and the one Disconnect answers both. */
+		if (stream != NULL && (stream->pid != 0 || stream->hang_up_at != 0)) {
+			if (stream->pid != 0 && !stream->stopping) {
 				syslog(LOG_INFO, "stopping virtual_oss for %s", stream->alias);
 				audio_stop(stream);
 			}
@@ -2931,6 +3024,7 @@ refresh_hci(struct daemon *d)
 	/* A powered off or new adapter starts in the standard mode. */
 	d->scan_extended = 0;
 	memset(d->link_checks, 0, sizeof(d->link_checks));
+	d->sent_page_count = 0;
 	d->naming_until = 0;
 	d->call_count = 0;
 	d->call_next = 0;

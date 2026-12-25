@@ -578,8 +578,10 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
   `disconnect` follows `Disconnection_Complete`, as for any device.
 - **D1.13** When a `connect` or a D1.10 call opens the link to an audio
   device, the daemon must send `Authentication_Requested` for it, and must not
-  start its `virtual_oss` before `Authentication_Complete` with status 0. On
-  another status, or none within 10 seconds, it must drop the link, and the
+  start its `virtual_oss` before `Authentication_Complete` with status 0. This
+  holds even when the client that asked has left. On another status, none
+  within 10 seconds, or a request that could not be sent, it must drop the
+  link. In each case, and when the link is lost before the answer, the
   `connect` must fail with `io_error`.
 
 ## D2. Desktop
