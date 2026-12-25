@@ -20,6 +20,8 @@
 #define	ROW_PADDING	6
 
 #define	FOUND_MAX	32
+#define	FOUND_MISSES	3	/* whole scans without an answer before a found device goes */
+#define	SCAN_WHOLE_MS	8000	/* the daemon's scan is 10 s; a shorter one was stopped */
 #define	SCAN_RETRY_MS	2000
 #define	SCAN_PAUSE_MS	2000	/* the controller hears a device's call only between scans */
 
@@ -66,6 +68,7 @@ enum pair_stage {
 struct pair_request {
 	enum pair_stage	 stage;
 	int		 stop_sent;
+	int		 stop_pending;	/* the stop has no reply yet */
 	int		 asked;		/* the PIN is the user's, so no dialog follows */
 	int		 typed;		/* the PIN is typed on the device, so the row shows it */
 	bdaddr_t	 address;
@@ -91,7 +94,9 @@ struct settings_ui {
 	int			 held_for_scan;	/* the window is gone; the program waits for that start's reply */
 	int			 was_scanning;
 	guint			 refill_source;	/* idle refill, 0 when none */
+	gint64			 scan_started;	/* monotonic, when the state last showed a scan begin */
 	int			 found_count;
+	int			 found_missed[FOUND_MAX];	/* whole scans since the device last answered */
 	struct proto_device	 found[FOUND_MAX];
 	int			 shown_count;
 	bdaddr_t		 shown[FOUND_MAX];	/* the found list's rows, in order */
@@ -153,6 +158,8 @@ static void		 start_scan(struct settings_ui *ui);
 static void		 on_scan_reply(const struct proto_msg *reply,
 			    void *data);
 static gboolean		 on_scan_retry(gpointer data);
+static void		 forget_found(struct settings_ui *ui, int found_index);
+static void		 forget_missing(struct settings_ui *ui);
 static void		 remember_found(struct settings_ui *ui,
 			    const struct proto_found_device *found);
 static void		 on_event(const struct proto_msg *event, void *data);
@@ -581,8 +588,15 @@ on_pair_stop_reply(const struct proto_msg *reply, void *data)
 {
 	struct settings_ui	*ui = data;
 
-	if (!reply->succeeded && ui->pair.stage == PAIR_STOPPING_SCAN)
+	ui->pair.stop_pending = 0;
+	if (ui->pair.stage != PAIR_STOPPING_SCAN)
+		return;
+	if (!reply->succeeded) {
 		pair_failed(ui, reply->error_code, reply->error_detail);
+		return;
+	}
+	/* The state may have shown the scan ended before this came, and nothing else calls again. */
+	continue_pair(ui);
 }
 
 /* Runs on each state change until no scan runs, then sends the pair. */
@@ -592,7 +606,8 @@ continue_pair(struct settings_ui *ui)
 	const struct proto_adapter_state	*adapter;
 	struct proto_cmd			 cmd;
 
-	if (ui->pair.stage != PAIR_STOPPING_SCAN || ui->scan_asked)
+	/* B4.9: the daemon refuses a pair until the stop has its answer, whatever the state shows. */
+	if (ui->pair.stage != PAIR_STOPPING_SCAN || ui->scan_asked || ui->pair.stop_pending)
 		return;
 	adapter = daemon_link_adapter(ui->link);
 	if (adapter == NULL)
@@ -610,6 +625,7 @@ continue_pair(struct settings_ui *ui)
 			return;
 		}
 		ui->pair.stop_sent = 1;
+		ui->pair.stop_pending = 1;
 		return;
 	}
 
@@ -982,6 +998,36 @@ on_scan_retry(gpointer data)
 	return (G_SOURCE_REMOVE);
 }
 
+static void
+forget_found(struct settings_ui *ui, int found_index)
+{
+	size_t	 after;
+
+	after = (size_t)(ui->found_count - found_index - 1);
+	memmove(&ui->found[found_index], &ui->found[found_index + 1], after * sizeof(ui->found[0]));
+	memmove(&ui->found_missed[found_index], &ui->found_missed[found_index + 1],
+	    after * sizeof(ui->found_missed[0]));
+	ui->found_count--;
+}
+
+/*
+ * A whole scan has ended: a device that answered none of the last FOUND_MISSES is gone. One scan can miss a
+ * device that is there, so one is not enough. The device being paired stays, as its row shows the pairing.
+ */
+static void
+forget_missing(struct settings_ui *ui)
+{
+	int	 found_index;
+
+	for (found_index = ui->found_count - 1; found_index >= 0; found_index--) {
+		if (ui->pair.stage != PAIR_NONE && memcmp(&ui->found[found_index].address, &ui->pair.address,
+		    sizeof(ui->pair.address)) == 0)
+			continue;
+		if (++ui->found_missed[found_index] >= FOUND_MISSES)
+			forget_found(ui, found_index);
+	}
+}
+
 /* The same device comes again in every result; only new facts redraw. */
 static void
 remember_found(struct settings_ui *ui, const struct proto_found_device *found)
@@ -992,8 +1038,10 @@ remember_found(struct settings_ui *ui, const struct proto_found_device *found)
 	entry = NULL;
 	for (found_index = 0; found_index < ui->found_count; found_index++)
 		if (memcmp(&ui->found[found_index].address, &found->address,
-		    sizeof(found->address)) == 0)
+		    sizeof(found->address)) == 0) {
 			entry = &ui->found[found_index];
+			ui->found_missed[found_index] = 0;
+		}
 
 	if (entry == NULL) {
 		/* Full: the oldest goes, and comes back if a later scan still finds it. */
@@ -1002,10 +1050,9 @@ remember_found(struct settings_ui *ui, const struct proto_found_device *found)
 			if (ui->pair.stage != PAIR_NONE &&
 			    memcmp(&ui->found[0].address, &ui->pair.address, sizeof(ui->pair.address)) == 0)
 				found_index = 1;
-			memmove(&ui->found[found_index], &ui->found[found_index + 1],
-			    (size_t)(FOUND_MAX - found_index - 1) * sizeof(ui->found[0]));
-			ui->found_count--;
+			forget_found(ui, found_index);
 		}
+		ui->found_missed[ui->found_count] = 0;
 		entry = &ui->found[ui->found_count++];
 		memset(entry, 0, sizeof(*entry));
 		entry->address = found->address;
@@ -1052,6 +1099,12 @@ on_state_changed(enum applet_state state, const char *detail, void *data)
 	scanning = adapter != NULL && adapter->scanning;
 	if (ui->was_scanning && !scanning && ui->scan_retry == 0)
 		ui->scan_retry = g_timeout_add(SCAN_PAUSE_MS, on_scan_retry, ui);
+	if (!ui->was_scanning && scanning)
+		ui->scan_started = g_get_monotonic_time();
+	/* A scan cut short for a pair or a connect proves nothing about who is there. */
+	if (ui->was_scanning && !scanning &&
+	    g_get_monotonic_time() - ui->scan_started >= SCAN_WHOLE_MS * G_TIME_SPAN_MILLISECOND)
+		forget_missing(ui);
 	ui->was_scanning = scanning;
 
 	if (adapter == NULL && ui->pair.stage == PAIR_STOPPING_SCAN)

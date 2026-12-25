@@ -360,7 +360,8 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
   daemon must send `Inquiry_Cancel` if a scan is running, and must not send
   `Create_Connection` until the scan has stopped. A scan whose start still
   awaits its status must be cancelled once status 0 is seen. If the scan cannot
-  be stopped, the `connect` must fail with `io_error`. A `scan` start must be
+  be stopped, the `connect` must fail with `io_error`. A `pair` must be refused
+  with `busy` while a `connect` is out. A `scan` start must be
   refused with `busy` while a `connect` or a D1.10 call is out, even while the
   scan it waits for is still running.
 
@@ -469,7 +470,7 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 |---|---|
 | `hello` | Once, on connect (B2) |
 | `state` | In answer to `get_state`, and whenever anything changes (A5.4) |
-| `device_found` | During a scan, per inquiry result, and again when its name is resolved (B7.3) |
+| `device_found` | During a scan, per inquiry result, and again when its name is resolved after the scan (B7.3) |
 | `scan_failed` | A scan ended with a controller error (B7.2) |
 | `device_added` / `device_removed` | A device enters or leaves the store, with `address` |
 | `audio_added` / `audio_removed` | An audio device's `virtual_oss` device appears or goes (D1.7), with `address` and `device` |
@@ -480,8 +481,10 @@ Daemon to client, unsolicited event, distinguished by having no `id`:
 - **B7.2** When the daemon's own scan ends with an `Inquiry_Complete` carrying
   a non-zero status, the daemon must send `scan_failed` with a `detail` naming
   the status. `scanning` must become false either way.
-- **B7.3** After a scan ends, the daemon must send `Remote_Name_Request`
-  for each device the scan found, one at a time. When a name arrives, it must
+- **B7.3** A device whose inquiry result carries its name, in an Extended
+  Inquiry Result, gets `name` in its first `device_found`, and no request.
+  After a scan ends, the daemon must send `Remote_Name_Request` for each
+  other device the scan found, one at a time. When a name arrives, it must
   send `device_found` again for that address, carrying `name`, sanitised per B1.4.
   When a request fails or times out, the daemon must ask that device again,
   after the other devices have had their turn, up to three requests per device

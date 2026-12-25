@@ -274,10 +274,10 @@ static void	end_extended_inquiry(struct daemon *d);
 static void	finish_scan_start(struct daemon *d, int status);
 static void	finish_scan_stop(struct daemon *d, int status);
 static int	connect_running(const struct daemon *d);
-static int	cancel_scan_for_connect(struct daemon *d);
+static int	cancel_scan_for_connect(struct daemon *d, int unsure);
 static int	page_start(struct daemon *d, const bdaddr_t *address);
-static void	fail_page(struct daemon *d, const bdaddr_t *address, const char *detail);
-static void	release_held_pages(struct daemon *d, const char *failure);
+static void	fail_page(struct daemon *d, const bdaddr_t *address, const char *code, const char *detail);
+static void	release_held_pages(struct daemon *d, const char *code, const char *detail);
 static void	remember_scan(struct daemon *d, int inquiry_scan,
 		    int page_scan);
 static void	open_devd(struct daemon *d);
@@ -461,7 +461,9 @@ tick(struct daemon *d, time_t now)
 		d->scan_until = 0;
 		end_extended_inquiry(d);
 		ask_next_name(d);
-		release_held_pages(d, NULL);
+		/* B4.13: the controller said nothing, so the held connects wait for a cancel's answer. */
+		if (d->held_page_count != 0 && cancel_scan_for_connect(d, 1) < 0)
+			release_held_pages(d, "io_error", "could not stop the scan");
 	}
 
 	if (d->naming_until != 0 && now >= d->naming_until) {
@@ -867,7 +869,7 @@ on_completion(const struct listen_report *r, void *arg)
 		d->dirty = 1;
 		end_extended_inquiry(d);
 		ask_next_name(d);
-		release_held_pages(d, NULL);
+		release_held_pages(d, NULL, NULL);
 		return;
 	}
 
@@ -1019,6 +1021,11 @@ do_pair(struct daemon *d, struct client *c, const struct proto_cmd *cmd)
 	/* A page during an inquiry can miss the device. */
 	if (d->scanning) {
 		reply(d, c, proto_error(cmd->id, "busy", "a scan is running; stop it first"));
+		return;
+	}
+	/* The controller pages one device at a time, and step 5 is a page. */
+	if (inflight_has_kind(&d->pending, INFLIGHT_CONNECT)) {
+		reply(d, c, proto_error(cmd->id, "busy", "a device is connecting; try again when it has"));
 		return;
 	}
 
@@ -2084,16 +2091,22 @@ finish_scan_start(struct daemon *d, int status)
 		d->scan_until = now_mono() + d->scan_duration + SCAN_MARGIN_SEC;
 		d->dirty = 1;
 		/* B4.13: a connect that came while the start waited could not cancel it. */
-		if (connect_running(d) && cancel_scan_for_connect(d) < 0)
-			release_held_pages(d, "could not stop the scan");
+		if (connect_running(d) && cancel_scan_for_connect(d, 0) < 0)
+			release_held_pages(d, "io_error", "could not stop the scan");
 	}
 
-	/* B4.8. The controller may still accept it; nothing may run unseen. */
-	if (status < 0 && d->last.powered)
-		(void)btmgr_inquiry_cancel(d->last.adapter.node);
-	if (status != 0) {
+	if (status != 0)
 		end_extended_inquiry(d);
-		release_held_pages(d, NULL);
+	/*
+	 * B4.13: no status 0 is not proof that no inquiry runs: Command Disallowed is someone else's, and a
+	 * timeout tells nothing. The held connects wait for the cancel's own answer.
+	 */
+	if (status != 0 && d->held_page_count != 0 && d->last.powered) {
+		if (cancel_scan_for_connect(d, 1) < 0)
+			release_held_pages(d, "io_error", "could not stop the scan");
+	} else if (status < 0 && d->last.powered) {
+		/* B4.8. The controller may still accept it; nothing may run unseen. */
+		(void)btmgr_inquiry_cancel(d->last.adapter.node);
 	}
 
 	if (c == NULL)
@@ -2135,7 +2148,7 @@ finish_scan_stop(struct daemon *d, int status)
 		end_extended_inquiry(d);
 		ask_next_name(d);
 	}
-	release_held_pages(d, stopped ? NULL : "could not stop the scan");
+	release_held_pages(d, stopped ? NULL : "io_error", "could not stop the scan");
 
 	if (c == NULL)
 		return;
@@ -2163,13 +2176,16 @@ connect_running(const struct daemon *d)
 /*
  * B4.13: many controllers fail a page during an inquiry. finish_scan_stop() answers it. 0 when the cancel is
  * out or a scan change already waits for the controller, -1 with errno when it could not be sent.
+ *
+ * unsure is for a scan that ended with no word from the controller: the cancel goes out although scanning is
+ * false, and its Command_Complete, Command Disallowed included, is the proof that no inquiry runs.
  */
 static int
-cancel_scan_for_connect(struct daemon *d)
+cancel_scan_for_connect(struct daemon *d, int unsure)
 {
 	int	saved;
 
-	if (!d->scanning || d->scan_status_until != 0)
+	if ((!d->scanning && !unsure) || d->scan_status_until != 0)
 		return (0);
 
 	d->scan_client = NULL;
@@ -2200,7 +2216,7 @@ page_start(struct daemon *d, const bdaddr_t *address)
 		return (btmgr_connect_start(d->last.adapter.node, address));
 
 	/* A start that still waits for its status is cancelled by finish_scan_start(). */
-	if (cancel_scan_for_connect(d) < 0)
+	if (cancel_scan_for_connect(d, 0) < 0)
 		return (-1);
 
 	for (i = 0; i < d->held_page_count; i++)
@@ -2217,29 +2233,29 @@ page_start(struct daemon *d, const bdaddr_t *address)
 
 /* A connect that will get no Connection_Complete: answer its clients, and move D1.10 on. */
 static void
-fail_page(struct daemon *d, const bdaddr_t *address, const char *detail)
+fail_page(struct daemon *d, const bdaddr_t *address, const char *code, const char *detail)
 {
 	struct inflight	*f;
 
 	while ((f = inflight_take(&d->pending, INFLIGHT_CONNECT, address)) != NULL)
 		if (client_alive(d, f->client))
-			reply(d, f->client, proto_error(f->id, "io_error", detail));
+			reply(d, f->client, proto_error(f->id, code, detail));
 
 	if (call_is_out(d, address))
 		call_next_audio(d);
 }
 
 /*
- * B4.13: the scan has stopped, so the held connects go out. With failure set the scan could not be stopped, and
- * they fail with it instead. Called wherever a scan ends; does nothing while one still runs.
+ * B4.13: the scan has stopped, so the held connects go out. With code set they cannot, the scan would not stop
+ * or the adapter went, and they fail with it instead. Does nothing while a scan still runs.
  */
 static void
-release_held_pages(struct daemon *d, const char *failure)
+release_held_pages(struct daemon *d, const char *code, const char *detail)
 {
 	bdaddr_t	held[HELD_PAGES_MAX];
 	int		count, i;
 
-	if (failure == NULL && (d->scanning || d->scan_status_until != 0))
+	if (code == NULL && (d->scanning || d->scan_status_until != 0))
 		return;
 
 	/* Copied out first: fail_page() can call the next audio device, which may be held in turn. */
@@ -2252,10 +2268,10 @@ release_held_pages(struct daemon *d, const char *failure)
 		if (!inflight_has(&d->pending, INFLIGHT_CONNECT, &held[i]) && !call_is_out(d, &held[i]))
 			continue;
 
-		if (failure != NULL)
-			fail_page(d, &held[i], failure);
+		if (code != NULL)
+			fail_page(d, &held[i], code, detail);
 		else if (btmgr_connect_start(d->last.adapter.node, &held[i]) < 0)
-			fail_page(d, &held[i], strerror(errno));
+			fail_page(d, &held[i], "io_error", strerror(errno));
 	}
 }
 
@@ -2709,11 +2725,14 @@ refresh_hci(struct daemon *d)
 	d->scan_until = 0;
 	/* A powered off or new adapter starts in the standard mode. */
 	d->scan_extended = 0;
-	d->held_page_count = 0;
 	d->naming_until = 0;
 	d->call_count = 0;
 	d->call_next = 0;
 	d->call_until = 0;
+
+	/* B4.13: a held connect was never sent, so no completion will answer it. */
+	release_held_pages(d, d->last.adapter_present ? "powered_off" : "no_adapter",
+	    "the adapter went away before the connect was sent");
 
 	/* A pair cannot finish without the adapter it started on. */
 	if (d->pair_naming.active)
