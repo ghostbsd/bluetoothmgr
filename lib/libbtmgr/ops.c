@@ -262,3 +262,69 @@ btmgr_set_scan(const char *node, int inquiry_scan, int page_scan)
 
 	return (0);
 }
+
+/* A command answered by a Command_Complete carrying only a status. */
+static int
+send_and_check(const char *node, uint16_t opcode, void *parameters,
+    int parameters_length)
+{
+	struct bt_devreq	request;
+	ng_hci_status_rp	reply;
+	int			socket_fd, saved;
+
+	if (node == NULL) {
+		errno = EINVAL;
+		return (-1);
+	}
+
+	memset(&reply, 0, sizeof(reply));
+	memset(&request, 0, sizeof(request));
+	request.opcode = opcode;
+	request.cparam = parameters;
+	request.clen = parameters_length;
+	request.rparam = &reply;
+	request.rlen = sizeof(reply);
+
+	socket_fd = bt_devopen(node);
+	if (socket_fd < 0)
+		return (-1);
+
+	if (bt_devreq(socket_fd, &request, 3) < 0) {
+		saved = errno;
+		bt_devclose(socket_fd);
+		errno = saved;
+		return (-1);
+	}
+
+	bt_devclose(socket_fd);
+
+	if (reply.status != 0) {
+		errno = EIO;
+		return (-1);
+	}
+
+	return (0);
+}
+
+int
+btmgr_set_event_mask(const char *node, uint64_t mask)
+{
+	ng_hci_set_event_mask_cp	parameters;
+	int				byte_index;
+
+	/* Low byte first, as HCI sends every number. */
+	for (byte_index = 0; byte_index < NG_HCI_EVENT_MASK_SIZE; byte_index++)
+		parameters.event_mask[byte_index] =
+		    (uint8_t)(mask >> (8 * byte_index));
+
+	return (send_and_check(node, NG_HCI_OPCODE(NG_HCI_OGF_HC_BASEBAND,
+	    NG_HCI_OCF_SET_EVENT_MASK), &parameters, sizeof(parameters)));
+}
+
+int
+btmgr_set_inquiry_mode(const char *node, uint8_t mode)
+{
+
+	return (send_and_check(node, NG_HCI_OPCODE(NG_HCI_OGF_HC_BASEBAND,
+	    BTMGR_OCF_WRITE_INQUIRY_MODE), &mode, sizeof(mode)));
+}

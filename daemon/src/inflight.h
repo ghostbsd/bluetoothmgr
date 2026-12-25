@@ -88,6 +88,9 @@ struct inflight *inflight_take(struct inflight_table *t,
 int	inflight_has(const struct inflight_table *t, enum inflight_kind kind,
 	    const bdaddr_t *address);
 
+/* 1 when any entry is of this kind. */
+int	inflight_has_kind(const struct inflight_table *t, enum inflight_kind kind);
+
 /* Same as inflight_take, by connection handle, for disconnect completions. */
 struct inflight *inflight_take_handle(struct inflight_table *t,
 	    enum inflight_kind kind, uint16_t handle);

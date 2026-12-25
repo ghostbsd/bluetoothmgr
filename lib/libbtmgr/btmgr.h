@@ -153,6 +153,21 @@ int		 btmgr_disconnect_start(const char *, uint16_t, uint8_t);
 int		 btmgr_authenticate_start(const char *, uint16_t);
 int		 btmgr_set_scan(const char *, int, int);
 
+/*
+ * Extended Inquiry Result is event mask bit 46. FreeBSD's ng_hci.h has every
+ * bit from Synchronous_Connection_Complete (43) on one too high.
+ */
+#define	BTMGR_EVMSK_EXT_INQUIRY_RESULT	0x0000400000000000ULL
+
+/* Write_Inquiry_Mode is missing from ng_hci.h. */
+#define	BTMGR_OCF_WRITE_INQUIRY_MODE	0x0045
+#define	BTMGR_INQUIRY_MODE_STANDARD	0x00
+#define	BTMGR_INQUIRY_MODE_EXTENDED	0x02	/* with RSSI, and EIR when sent */
+
+/* Wait for the controller's answer; -1 with errno EIO when it refuses. */
+int		 btmgr_set_event_mask(const char *, uint64_t);
+int		 btmgr_set_inquiry_mode(const char *, uint8_t);
+
 __END_DECLS
 
 #endif /* !BTMGR_H_ */

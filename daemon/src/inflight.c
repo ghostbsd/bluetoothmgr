@@ -86,6 +86,19 @@ inflight_has(const struct inflight_table *t, enum inflight_kind kind,
 	return (0);
 }
 
+int
+inflight_has_kind(const struct inflight_table *t, enum inflight_kind kind)
+{
+	int	entry;
+
+	for (entry = 0; entry < INFLIGHT_MAX; entry++) {
+		if (t->e[entry].used && t->e[entry].kind == kind)
+			return (1);
+	}
+
+	return (0);
+}
+
 struct inflight *
 inflight_take_handle(struct inflight_table *t, enum inflight_kind kind,
     uint16_t handle)

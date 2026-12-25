@@ -25,6 +25,31 @@
 #include "btmgr.h"
 #include "listen.h"
 
+/* What the controller sends in BTMGR_INQUIRY_MODE_EXTENDED; ng_hci.h has neither. */
+#define	EVENT_INQUIRY_RESULT_RSSI	0x22
+#define	EVENT_EXTENDED_INQUIRY_RESULT	0x2f
+
+#define	EIR_DATA_SIZE			240
+#define	EIR_TYPE_SHORT_NAME		0x08
+#define	EIR_TYPE_COMPLETE_NAME		0x09
+
+/* One device of Inquiry_Result_with_RSSI. */
+typedef struct {
+	bdaddr_t	bdaddr;
+	uint8_t		page_scan_rep_mode;
+	uint8_t		reserved;
+	uint8_t		uclass[NG_HCI_CLASS_SIZE];
+	uint16_t	clock_offset;
+	int8_t		rssi;
+} __attribute__ ((packed)) inquiry_response_rssi;
+
+/* Extended_Inquiry_Result always carries one device. */
+typedef struct {
+	uint8_t			num_responses;
+	inquiry_response_rssi	response;
+	uint8_t			eir[EIR_DATA_SIZE];
+} __attribute__ ((packed)) extended_inquiry_result_ep;
+
 /*
  * Events we care about. Every one of these can change what a client should be
  * seeing, except PIN_Code_Request, which is there so the settings window can
@@ -40,6 +65,8 @@ static const uint8_t	watched[] = {
 	NG_HCI_EVENT_LINK_KEY_REQ,
 	NG_HCI_EVENT_LINK_KEY_NOTIFICATION,
 	NG_HCI_EVENT_INQUIRY_RESULT,
+	EVENT_INQUIRY_RESULT_RSSI,
+	EVENT_EXTENDED_INQUIRY_RESULT,
 	NG_HCI_EVENT_INQUIRY_COMPL,
 	NG_HCI_EVENT_REMOTE_NAME_REQ_COMPL,
 	NG_HCI_EVENT_COMMAND_STATUS,
@@ -96,6 +123,58 @@ listen_close(int fd)
 {
 	if (fd >= 0)
 		bt_devclose(fd);
+}
+
+/*
+ * The EIR data is a list of [length][type][length - 1 bytes]; a length of 0
+ * ends it. The complete name wins over the shortened one.
+ */
+static void
+eir_name(const uint8_t *data, size_t data_size, char *name, size_t name_size)
+{
+	size_t	position, field_length, text_length;
+	int	found_type;
+
+	name[0] = '\0';
+	found_type = 0;
+	for (position = 0; position + 1 < data_size; position += field_length + 1) {
+		field_length = data[position];
+		if (field_length == 0 || position + 1 + field_length > data_size)
+			break;
+		if (data[position + 1] != EIR_TYPE_COMPLETE_NAME &&
+		    data[position + 1] != EIR_TYPE_SHORT_NAME)
+			continue;
+		if (found_type == EIR_TYPE_COMPLETE_NAME)
+			continue;
+
+		found_type = data[position + 1];
+		text_length = field_length - 1;
+		if (text_length > name_size - 1)
+			text_length = name_size - 1;
+		memcpy(name, &data[position + 2], text_length);
+		name[text_length] = '\0';
+	}
+}
+
+static void
+report_inquiry_rssi(const inquiry_response_rssi *response,
+    void (*cb)(const struct listen_report *, void *), void *arg,
+    const uint8_t *eir)
+{
+	struct listen_report	rep;
+
+	memset(&rep, 0, sizeof(rep));
+	rep.kind = LISTEN_INQUIRY_RESULT;
+	bdaddr_copy(&rep.address, &response->bdaddr);
+	memcpy(rep.device_class, response->uclass, sizeof(rep.device_class));
+	rep.page_scan_rep_mode = response->page_scan_rep_mode;
+	rep.page_scan_mode = NG_HCI_MANDATORY_PAGE_SCAN_MODE;
+	rep.clock_offset = le16toh(response->clock_offset);
+	if (eir != NULL)
+		eir_name(eir, EIR_DATA_SIZE, rep.name, sizeof(rep.name));
+
+	if (cb != NULL)
+		cb(&rep, arg);
 }
 
 /*
@@ -292,6 +371,42 @@ listen_drain(int fd, void (*cb)(const struct listen_report *, void *),
 				if (cb != NULL)
 					cb(&rep, arg);
 			}
+			break;
+		}
+
+		/* Sent in the extended mode for a device without EIR data. */
+		case EVENT_INQUIRY_RESULT_RSSI: {
+			const inquiry_response_rssi	*responses;
+			uint8_t				 count;
+			int				 response_index;
+
+			if ((size_t)n < sizeof(*e) + 1)
+				break;
+
+			count = *(uint8_t *)(e + 1);
+			responses = (const inquiry_response_rssi *)
+			    ((uint8_t *)(e + 1) + 1);
+			if ((size_t)n < sizeof(*e) + 1 +
+			    (size_t)count * sizeof(*responses))
+				break;
+
+			for (response_index = 0; response_index < count;
+			    response_index++)
+				report_inquiry_rssi(&responses[response_index],
+				    cb, arg, NULL);
+			break;
+		}
+
+		/* The name is raw device text; the daemon sanitises it per A7. */
+		case EVENT_EXTENDED_INQUIRY_RESULT: {
+			const extended_inquiry_result_ep	*extended;
+
+			if ((size_t)n < sizeof(*e) + sizeof(*extended))
+				break;
+
+			extended = (const extended_inquiry_result_ep *)(e + 1);
+			report_inquiry_rssi(&extended->response, cb, arg,
+			    extended->eir);
 			break;
 		}
 

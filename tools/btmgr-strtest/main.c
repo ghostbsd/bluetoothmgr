@@ -34,6 +34,7 @@ static void	 alias_eq(const char *name, const char *want, const char *what);
 static void	 suffix_eq(const char *stem, unsigned int n, const char *want,
 		     const char *what);
 static void	 utf8_eq(const char *in, const char *want, const char *what);
+static void	 display_eq(const char *in, const char *want, const char *what);
 
 static void
 ok(int cond, const char *fmt, ...)
@@ -416,6 +417,63 @@ test_utf8(void)
 	    errno == EINVAL, "a NULL output is refused");
 }
 
+static void
+display_eq(const char *in, const char *want, const char *what)
+{
+	char	 out[512];
+
+	poison(out, sizeof(out));
+
+	if (btmgr_sanitise_display(in, out, sizeof(out)) != 0) {
+		ok(0, "%s (call failed: %s)", what, strerror(errno));
+		return;
+	}
+	eq(out, want, what);
+}
+
+static void
+test_display(void)
+{
+	char	 out[512];
+	char	 small[4];
+
+	printf("\nA7.5 names made safe to show\n");
+
+	/* The strings below hold the very characters the check exists to find. */
+	/* NOLINTBEGIN(misc-misleading-bidirectional) */
+
+	display_eq("Soundbar X900", "Soundbar X900", "a plain name is kept");
+	display_eq("caf\xc3\xa9 \xe6\x97\xa5\xe6\x9c\xac", "caf\xc3\xa9 \xe6\x97\xa5\xe6\x9c\xac",
+	    "so are accents and CJK");
+	display_eq("\xe2\x80\xaegnp.exe", "gnp.exe", "U+202E, the right-to-left override, is removed");
+	display_eq("a\xe2\x80\xaa" "b\xe2\x80\xab" "c\xe2\x80\xac" "d\xe2\x80\xad" "e", "abcde",
+	    "U+202A to U+202D are removed");
+	display_eq("a\xe2\x81\xa6" "b\xe2\x81\xa7" "c\xe2\x81\xa8" "d\xe2\x81\xa9" "e", "abcde",
+	    "U+2066 to U+2069, the isolates, are removed");
+	display_eq("a\xc2\x80" "b\xc2\x9f" "c", "abc", "U+0080 and U+009F, the ends of C1, are removed");
+
+	/* The neighbours, which must stay. */
+	display_eq("\xc2\xa0", "\xc2\xa0", "U+00A0, just above C1, is kept");
+	display_eq("\xe2\x80\xa9", "\xe2\x80\xa9", "U+2029, just below the embeddings, is kept");
+	display_eq("\xe2\x80\xaf", "\xe2\x80\xaf", "U+202F, just above the overrides, is kept");
+	display_eq("\xe2\x81\xa5", "\xe2\x81\xa5", "U+2065, just below the isolates, is kept");
+	display_eq("\xe2\x81\xaa", "\xe2\x81\xaa", "U+206A, just above them, is kept");
+
+	display_eq("\xe2\x80\xae\xe2\x81\xa6", "", "a name of only overrides comes back empty");
+	display_eq("a\xff" "b", "a\xff" "b", "a byte that is not UTF-8 is B1.4's job");
+
+	(void)strlcpy(out, "x\xe2\x80\xaey", sizeof(out));
+	ok(btmgr_sanitise_display(out, out, sizeof(out)) == 0 && strcmp(out, "xy") == 0,
+	    "the output may be the input");
+	/* NOLINTEND(misc-misleading-bidirectional) */
+
+	poison(small, sizeof(small));
+	ok(btmgr_sanitise_display("abcd", small, sizeof(small)) == -1 && errno == ENAMETOOLONG,
+	    "a name that will not fit is refused");
+	ok(btmgr_sanitise_display(NULL, out, sizeof(out)) == -1 && errno == EINVAL,
+	    "a NULL name is refused");
+}
+
 int
 main(void)
 {
@@ -426,6 +484,7 @@ main(void)
 	test_address_like();
 	test_valid();
 	test_utf8();
+	test_display();
 
 	printf("\n%d checks, %d failures\n", checks, failures);
 
