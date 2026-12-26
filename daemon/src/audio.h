@@ -9,6 +9,8 @@
 
 #include <sys/types.h>
 
+#include <time.h>
+
 #include "btmgr.h"
 
 #define	AUDIO_MAX	8
@@ -22,6 +24,8 @@ struct audio_stream {
 	char		 alias[BTMGR_NAME_SIZE];
 	pid_t		 pid;		/* 0 once virtual_oss has exited */
 	int		 stopping;	/* SIGTERM sent, waiting for the exit */
+	int		 hang_up;	/* D1.12: a disconnect waits for the exit */
+	time_t		 hang_up_at;	/* D1.12: when its Disconnect goes out, 0 when none waits */
 	int		 announced;	/* audio_added was sent */
 	int		 log_fd;	/* virtual_oss output, -1 when closed */
 	int		 log_length;
